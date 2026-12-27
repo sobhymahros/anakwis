@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+android/
+ios/
+*.jks
+*.keystore
+*.apk
+*.aab
+app/preview/dist/
+.DS_Store

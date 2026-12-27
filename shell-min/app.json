@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "أنا كويس",
+    "slug": "anakois-shell",
+    "version": "1.4.6",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.anakois.app",
+      "versionCode": 17,
+      "allowBackup": false
+    },
+    "plugins": [
+      "./plugins/withBuildSafety"
+    ]
+  }
+}

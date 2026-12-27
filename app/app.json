@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "أنا كويس",
+    "slug": "anakois",
+    "version": "1.4.4",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.anakois.app"
+    },
+    "android": {
+      "package": "com.anakois.app",
+      "versionCode": 15,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F4F5F0",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE",
+        "USE_FULL_SCREEN_INTENT"
+      ],
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.FOREGROUND_SERVICE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "scheme": "anakois",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F4F5F0"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3d373fc0-c275-4893-bf2a-eab6947c4d22"
+      }
+    },
+    "owner": "anakois",
+    "plugins": [
+      "expo-font",
+      "./plugins/withAlarm",
+      "expo-sharing",
+      "./plugins/withBuildSafety"
+    ]
+  }
+}

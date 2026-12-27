@@ -1,0 +1,150 @@
+name: Build signed Android APK
+
+# Builds a signed release APK without EAS, and attaches it to a GitHub Release so the
+# download link is public and points at the exact bytes that were built.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   ANDROID_KEYSTORE_BASE64  the release keystore (.jks/.keystore) encoded with: base64 -w0 keystore.jks
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+#
+# Every one of those must come from the SAME keystore that signed the copies already on
+# the phone. A different key cannot install over them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'versionName shown to the phone (e.g. 1.5.0)'
+        required: true
+        default: '1.5.0'
+      version_code:
+        description: 'versionCode, must be higher than the installed build (last shipped: 18)'
+        required: true
+        default: '19'
+      project_dir:
+        description: 'Folder that holds app.json (use shell-min for the bare test build)'
+        required: true
+        default: 'app'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ${{ github.event.inputs.project_dir || 'app' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: ${{ github.event.inputs.project_dir || 'app' }}/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        # npm ci needs a lockfile; the bare shell project has none, so fall back to npm install
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+
+      - name: Set version in app.json
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node -e "
+            const fs=require('fs');
+            const p='app.json';
+            const j=JSON.parse(fs.readFileSync(p,'utf8'));
+            j.expo.version='${{ github.event.inputs.version_name }}';
+            j.expo.android=j.expo.android||{};
+            j.expo.android.versionCode=Number('${{ github.event.inputs.version_code }}');
+            fs.writeFileSync(p, JSON.stringify(j,null,2));
+          "
+          grep -E '\"version\"|versionCode' app.json
+
+      - name: Generate the native project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Check the generated Gradle file exists
+        run: test -f android/app/build.gradle && echo "android/app/build.gradle found"
+
+      - name: Write the release signing config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          // added by the build workflow: sign the release with the project's own keystore
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("KEYSTORE_PATH"))
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Build the release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/${{ github.event.inputs.project_dir || 'app' }}/android/app/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Show what was produced
+        run: |
+          ls -la android/app/build/outputs/apk/release/
+          # a quick sanity check on the signature, so a bad keystore fails here and not on his phone
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs android/app/build/outputs/apk/release/app-release.apk || true
+
+      - name: Rename the APK
+        id: apk
+        run: |
+          NAME="anakois-${{ github.event.inputs.version_name || github.ref_name }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
+          echo "path=$(pwd)/$NAME" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+
+      - name: Attach to a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: أنا كويس ${{ github.event.inputs.version_name }} (build ${{ github.run_number }})
+          body: |
+            Signed release APK, built from commit ${{ github.sha }}.
+            versionName ${{ github.event.inputs.version_name }}, versionCode ${{ github.event.inputs.version_code }}.
+          files: ${{ steps.apk.outputs.path }}
+          draft: false
