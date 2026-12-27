@@ -1,16 +1,22 @@
 name: Build signed Android APK
 
-# Builds a signed release APK without EAS, and attaches it to a GitHub Release so the
+# Builds a release APK without EAS and attaches it to a GitHub Release, so the
 # download link is public and points at the exact bytes that were built.
 #
-# Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   ANDROID_KEYSTORE_BASE64  the release keystore (.jks/.keystore) encoded with: base64 -w0 keystore.jks
-#   ANDROID_KEYSTORE_PASSWORD
-#   ANDROID_KEY_ALIAS
-#   ANDROID_KEY_PASSWORD
+# Two signing modes:
+#   keystore (default) - signs with the project's own keystore, so builds update
+#                        over each other on the phone. Needs the secrets below.
+#   debug              - a dry run. Signs with the runner's throwaway key, so it
+#                        installs only after an uninstall. Used to prove the app
+#                        tree builds and starts before touching the real key.
 #
-# Every one of those must come from the SAME keystore that signed the copies already on
-# the phone. A different key cannot install over them.
+# Required repository secrets, for signing mode keystore:
+#   ANDROID_KEYSTORE_BASE64    the release keystore, encoded with: base64 -w0 keystore.jks
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_PASSWORD       (may be the same value as the keystore password)
+#
+# The key alias is read off the keystore during the build, so it is not a secret
+# and does not have to be stored.
 
 on:
   workflow_dispatch:
@@ -24,9 +30,16 @@ on:
         required: true
         default: '19'
       project_dir:
-        description: 'Folder that holds app.json (use shell-min for the bare test build)'
+        description: 'Folder that holds app.json'
         required: true
         default: 'app'
+      signing:
+        description: 'keystore = the real key, debug = dry run with the throwaway key'
+        type: choice
+        options:
+          - keystore
+          - debug
+        default: keystore
   push:
     tags:
       - 'v*'
@@ -57,7 +70,6 @@ jobs:
           java-version: '17'
 
       - name: Install dependencies
-        # npm ci needs a lockfile; the bare shell project has none, so fall back to npm install
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
 
@@ -73,20 +85,39 @@ jobs:
             j.expo.android.versionCode=Number('${{ github.event.inputs.version_code }}');
             fs.writeFileSync(p, JSON.stringify(j,null,2));
           "
-          grep -E '\"version\"|versionCode' app.json
+          grep -E '"version"|versionCode' app.json
+
+      - name: Confirm the notification library is not in the build
+        run: |
+          if grep -q '@notifee/react-native' package.json; then
+            echo "FAIL: @notifee/react-native is still in package.json"; exit 1
+          fi
+          echo "no notification library in package.json"
 
       - name: Generate the native project
         run: npx expo prebuild --platform android --clean --no-install
 
-      - name: Check the generated Gradle file exists
-        run: test -f android/app/build.gradle && echo "android/app/build.gradle found"
+      - name: Confirm Notifee did not come back through autolinking
+        run: |
+          if grep -rqi "notifee" android/app/src/main/AndroidManifest.xml android/settings.gradle 2>/dev/null; then
+            echo "FAIL: the generated project still references Notifee"; exit 1
+          fi
+          echo "the generated project has no Notifee"
+          grep -E 'enableMinifyInReleaseBuilds|enableShrinkResourcesInReleaseBuilds' android/gradle.properties
 
-      - name: Write the release signing config
+      - name: Write the release signing config from the project keystore
+        if: github.event.inputs.signing != 'debug'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          set -e
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
-          cat >> android/app/build.gradle <<'GRADLE'
+          ALIAS=$(keytool -list -keystore android/app/release.keystore -storepass "$KEYSTORE_PASSWORD" \
+            | grep -i "PrivateKeyEntry" | head -1 | sed 's/,.*//' | sed 's/^ *//')
+          if [ -z "$ALIAS" ]; then echo "FAIL: no private key entry found - wrong keystore or wrong password"; exit 1; fi
+          echo "key alias read from the keystore: $ALIAS"
+          cat > /tmp/signing.gradle <<'GRADLE'
 
           // added by the build workflow: sign the release with the project's own keystore
           android {
@@ -94,7 +125,7 @@ jobs:
                   release {
                       storeFile file(System.getenv("KEYSTORE_PATH"))
                       storePassword System.getenv("KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("KEY_ALIAS")
+                      keyAlias "__ALIAS__"
                       keyPassword System.getenv("KEY_PASSWORD")
                   }
               }
@@ -105,31 +136,37 @@ jobs:
               }
           }
           GRADLE
+          sed -i "s|__ALIAS__|$ALIAS|" /tmp/signing.gradle
+          cat /tmp/signing.gradle >> android/app/build.gradle
 
       - name: Build the release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/${{ github.event.inputs.project_dir || 'app' }}/android/app/release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Show what was produced
+      - name: Check the APK carries its JS bundle and a signature
         run: |
-          ls -la android/app/build/outputs/apk/release/
-          # a quick sanity check on the signature, so a bad keystore fails here and not on his phone
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs android/app/build/outputs/apk/release/app-release.apk || true
+          set -e
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          ls -la "$APK"
+          unzip -l "$APK" | grep -E 'index.android.bundle' || { echo "FAIL: no JS bundle in the APK"; exit 1; }
+          if unzip -l "$APK" | grep -qi notifee; then echo "FAIL: Notifee is inside the APK"; exit 1; fi
+          AS=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          "$AS" verify --print-certs "$APK"
 
       - name: Rename the APK
         id: apk
         run: |
-          NAME="anakois-${{ github.event.inputs.version_name || github.ref_name }}.apk"
+          NAME="anakois-${{ github.event.inputs.version_name || github.ref_name }}-${{ github.event.inputs.signing || 'keystore' }}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
           echo "path=$(pwd)/$NAME" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          sha256sum "$NAME"
 
       - name: Upload as a build artifact
         uses: actions/upload-artifact@v4
@@ -139,6 +176,7 @@ jobs:
           if-no-files-found: error
 
       - name: Attach to a GitHub Release
+        if: github.event.inputs.signing != 'debug'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
