@@ -1,12 +1,18 @@
-name: Shell debug APK
+name: Shell standalone APK
 
-# Builds the one-screen shell project as a DEBUG apk.
-# No secrets: a debug build is signed with the runner's own debug key.
-# It answers one question only — does a bare Expo 58 / React Native 0.88 build
-# open on the phone. It is NOT the app and it fixes nothing.
+# Builds the one-screen shell project as a RELEASE apk signed with the runner's
+# own debug key. No secrets are involved.
 #
-# The phone must have the old com.anakois.app uninstalled first, because the
-# debug key is not the key the old build was signed with.
+# Why release and not debug: a debug APK carries no JS bundle and expects the
+# Metro dev server on the phone, so it opens straight into "Unable to load
+# script". A release build embeds the bundle and runs on its own.
+#
+# It answers one question only: does a clean Expo 58 / React Native 0.88 build
+# with no notification library and no R8 open on the phone.
+# It is NOT the app and it fixes nothing.
+#
+# The phone must have the old com.anakois.app uninstalled first: the debug key
+# is not the key the old build was signed with.
 
 on:
   workflow_dispatch:
@@ -15,7 +21,7 @@ permissions:
   contents: write
 
 jobs:
-  debug-shell:
+  standalone-shell:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
@@ -41,28 +47,53 @@ jobs:
       - name: Generate the native project
         run: npx expo prebuild --platform android --no-install
 
+      - name: Sign the release build with the debug key
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/build.gradle'
+          s = open(p).read()
+          i = s.index('release {')
+          seg = s[i:i+800]
+          if 'signingConfigs.debug' in seg:
+              print('release already uses signingConfigs.debug')
+          else:
+              s = s[:i] + 'release {\n            signingConfig signingConfigs.debug' + s[i+len('release {'):]
+              open(p, 'w').write(s)
+              print('patched the release block to use the debug key')
+          print('---- release block ----')
+          print(open(p).read()[i:i+400])
+          PY
+
       - name: Confirm R8 and shrinking are off
         run: |
-          grep -E 'enableMinifyInReleaseBuilds|enableShrinkResourcesInReleaseBuilds' android/gradle.properties || echo "WARNING: build-safety flags not found in gradle.properties"
+          grep -E 'enableMinifyInReleaseBuilds|enableShrinkResourcesInReleaseBuilds' android/gradle.properties
 
-      - name: Build the debug APK
+      - name: Build the release APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Show the output and its signature
+      - name: Check the APK carries its JS bundle and a signature
         run: |
-          ls -la android/app/build/outputs/apk/debug/
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk || true
+          set -e
+          APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          echo "APK: $APK"
+          ls -la "$APK"
+          unzip -l "$APK" | grep -E 'index.android.bundle' || { echo "FAIL: no JS bundle in the APK"; exit 1; }
+          AS=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          echo "apksigner: $AS"
+          "$AS" verify --print-certs "$APK"
 
       - name: Rename the APK
         id: apk
         run: |
-          NAME="anakois-shell-debug-${GITHUB_RUN_NUMBER}.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$NAME"
+          NAME="anakois-shell-${GITHUB_RUN_NUMBER}.apk"
+          SRC=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          cp "$SRC" "$NAME"
           echo "path=$(pwd)/$NAME" >> "$GITHUB_OUTPUT"
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          sha256sum "$NAME"
 
       - name: Upload as a build artifact
         uses: actions/upload-artifact@v4
@@ -74,11 +105,11 @@ jobs:
       - name: Attach to a GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: shell-debug-${{ github.run_number }}
-          name: Shell debug build ${{ github.run_number }}
+          tag_name: shell-test-${{ github.run_number }}
+          name: نسخة اختبار للهيكل ${{ github.run_number }}
           body: |
-            نسخة اختبار للهيكل فقط — شاشة واحدة، بلا أي مكتبة إشعارات، وبتوقيع تصحيح (debug).
-            ليست التطبيق، ولا تصلح للتحديث فوق نسخة قديمة: لازم تحذف التطبيق القديم من الموبايل الأول.
+            نسخة اختبار للهيكل فقط — شاشة واحدة، بلا أي مكتبة إشعارات، وبدون R8.
+            ليست التطبيق، ولا تصلح للتحديث فوق نسخة قديمة: لازم تحذف «أنا كويس» القديم من الموبايل الأول.
             الغرض منها سؤال واحد: هل نسخة نضيفة من Expo 58 / React Native 0.88 تفتح على الموبايل؟
           files: ${{ steps.apk.outputs.path }}
           draft: false
