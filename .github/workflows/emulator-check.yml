@@ -31,6 +31,8 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download the APK from the earlier run
         uses: actions/download-artifact@v4
         with:
