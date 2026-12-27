@@ -47,6 +47,13 @@ on:
           - 'off'
           - 'on'
         default: 'off'
+      publish:
+        description: 'publish = make a public Release; no = artifact only, nothing public'
+        type: choice
+        options:
+          - 'yes'
+          - 'no'
+        default: 'yes'
   push:
     tags:
       - 'v*'
@@ -203,7 +210,7 @@ jobs:
           if-no-files-found: error
 
       - name: Attach to a GitHub Release
-        if: github.event.inputs.signing != 'debug'
+        if: github.event.inputs.signing != 'debug' && github.event.inputs.publish != 'no'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

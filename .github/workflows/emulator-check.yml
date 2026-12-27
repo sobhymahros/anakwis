@@ -1,0 +1,83 @@
+name: Emulator launch check
+
+# Boots an Android emulator, installs an already-built APK, launches it, and
+# reports whether the process survives. Used to answer "does this build open"
+# without asking anyone to install it on a real phone.
+#
+# A crash here is decisive: it means this exact APK cannot start at all.
+# A clean launch here is only suggestive: the emulator is not his phone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id that holds the APK artifact'
+        required: true
+      artifact_name:
+        description: 'Artifact name to download'
+        required: true
+      api_level:
+        description: 'Android API level for the emulator'
+        required: true
+        default: '35'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  launch-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Download the APK from the earlier run
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ github.event.inputs.artifact_name }}
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+
+      - name: Show what was downloaded
+        run: ls -la apk && find apk -name '*.apk'
+
+      - name: Enable KVM so the emulator can run at usable speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install, launch, and watch the process
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ github.event.inputs.api_level }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            set -x
+            APK=$(find apk -name '*.apk' | head -1)
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell am start -W -n com.anakois.app/.MainActivity
+            sleep 30
+            echo "=== process check ==="
+            PID=$(adb shell pidof com.anakois.app | tr -d '\r')
+            if [ -z "$PID" ]; then echo "RESULT: PROCESS IS NOT RUNNING - it died"; else echo "RESULT: process alive, pid $PID"; fi
+            echo "=== activity on top ==="
+            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -3
+            echo "=== crash log ==="
+            adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|libc.*Fatal|ANR in com.anakois" | head -60
+            adb exec-out screencap -p > screen.png || true
+            ls -la screen.png
+            if [ -z "$PID" ]; then exit 1; fi
+
+      - name: Keep the screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screen
+          path: screen.png
+          if-no-files-found: warn
