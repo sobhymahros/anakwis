@@ -1,0 +1,84 @@
+name: Shell debug APK
+
+# Builds the one-screen shell project as a DEBUG apk.
+# No secrets: a debug build is signed with the runner's own debug key.
+# It answers one question only — does a bare Expo 58 / React Native 0.88 build
+# open on the phone. It is NOT the app and it fixes nothing.
+#
+# The phone must have the old com.anakois.app uninstalled first, because the
+# debug key is not the key the old build was signed with.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  debug-shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: shell-min
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+
+      - name: Generate the native project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Confirm R8 and shrinking are off
+        run: |
+          grep -E 'enableMinifyInReleaseBuilds|enableShrinkResourcesInReleaseBuilds' android/gradle.properties || echo "WARNING: build-safety flags not found in gradle.properties"
+
+      - name: Build the debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Show the output and its signature
+        run: |
+          ls -la android/app/build/outputs/apk/debug/
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk || true
+
+      - name: Rename the APK
+        id: apk
+        run: |
+          NAME="anakois-shell-debug-${GITHUB_RUN_NUMBER}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$NAME"
+          echo "path=$(pwd)/$NAME" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+
+      - name: Attach to a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: shell-debug-${{ github.run_number }}
+          name: Shell debug build ${{ github.run_number }}
+          body: |
+            نسخة اختبار للهيكل فقط — شاشة واحدة، بلا أي مكتبة إشعارات، وبتوقيع تصحيح (debug).
+            ليست التطبيق، ولا تصلح للتحديث فوق نسخة قديمة: لازم تحذف التطبيق القديم من الموبايل الأول.
+            الغرض منها سؤال واحد: هل نسخة نضيفة من Expo 58 / React Native 0.88 تفتح على الموبايل؟
+          files: ${{ steps.apk.outputs.path }}
+          draft: false
