@@ -56,23 +56,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            set -x
-            APK=$(find apk -name '*.apk' | head -1)
-            adb install -r "$APK"
-            adb logcat -c
-            adb shell am start -W -n com.anakois.app/.MainActivity
-            sleep 30
-            echo "=== process check ==="
-            PID=$(adb shell pidof com.anakois.app | tr -d '\r')
-            if [ -z "$PID" ]; then echo "RESULT: PROCESS IS NOT RUNNING - it died"; else echo "RESULT: process alive, pid $PID"; fi
-            echo "=== activity on top ==="
-            adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -3
-            echo "=== crash log ==="
-            adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime|libc.*Fatal|ANR in com.anakois" | head -60
-            adb exec-out screencap -p > screen.png || true
-            ls -la screen.png
-            if [ -z "$PID" ]; then exit 1; fi
+          script: bash .github/scripts/launch-check.sh
 
       - name: Keep the screenshot
         if: always()
