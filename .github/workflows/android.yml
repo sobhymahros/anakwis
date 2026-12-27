@@ -40,6 +40,13 @@ on:
           - keystore
           - debug
         default: keystore
+      minify:
+        description: 'R8 diagnostic: on turns code shrinking on for this build only'
+        type: choice
+        options:
+          - 'off'
+          - 'on'
+        default: 'off'
   push:
     tags:
       - 'v*'
@@ -144,10 +151,30 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/${{ github.event.inputs.project_dir || 'app' }}/android/app/release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MINIFY: ${{ github.event.inputs.minify }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          EXTRA=""
+          if [ "$MINIFY" = "on" ]; then
+            EXTRA="-Pandroid.enableMinifyInReleaseBuilds=true -Pandroid.enableShrinkResourcesInReleaseBuilds=true"
+            echo "R8 DIAGNOSTIC BUILD: code shrinking and resource shrinking are ON"
+          else
+            echo "normal build: R8 and resource shrinking are off"
+          fi
+          ./gradlew assembleRelease --no-daemon $EXTRA
+
+      - name: Prove whether R8 actually ran
+        run: |
+          if [ "${{ github.event.inputs.minify }}" = "on" ]; then
+            test -f android/app/build/outputs/mapping/release/mapping.txt \
+              && echo "mapping.txt exists: R8 definitely ran" \
+              || { echo "FAIL: no mapping.txt, R8 did not run"; exit 1; }
+            echo "--- dex class count ---"
+            unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -E 'classes.*\.dex'
+          else
+            echo "minify off, nothing to check"
+          fi
 
       - name: Check the APK carries its JS bundle and a signature
         run: |
