@@ -216,11 +216,14 @@ function AppInner() {
     return off;
   }, [openAlarm]);
 
-  // 5. first time on the phone: explain the three permissions in Arabic, once.
+  // 5. explain the three permissions in Arabic, once, and at the moment they mean something:
+  //    after the first medicine is saved. Asking a brand-new user for notifications, exact
+  //    alarms and battery exemption before they have seen the home screen is how apps get refused.
   //    The follower side never needs them: it schedules nothing.
   useEffect(() => {
     if (Platform.OS === 'web' || !state || setupShown.current) return;
     if (state.role === 'follower') return;
+    if (!state.meds.length) return;
     if (screen !== 'home' && screen !== 'homeMin') return;
     status().then((p) => {
       if (!(p.notifications && p.exactAlarm && !p.batteryOptimised)) {
