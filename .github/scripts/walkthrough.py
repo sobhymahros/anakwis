@@ -46,10 +46,10 @@ def hide_keyboard():
     time.sleep(0.8)
 
 
-def tap_text(needle, wait=1.6, dismiss=True):
+def tap_text(needle, wait=1.6, dismiss=True, scroll=True):
     if dismiss:
         hide_keyboard()
-    for _ in range(3):
+    for attempt in range(4):
         for n in nodes(dump()):
             if needle in n["text"]:
                 print(f"[tap] {needle!r} -> {n['text']!r} at {n['cx']},{n['cy']}")
@@ -57,7 +57,11 @@ def tap_text(needle, wait=1.6, dismiss=True):
                 adb("shell", "input", "tap", str(n["cx"]), str(n["cy"]))
                 time.sleep(wait)
                 return True
-        time.sleep(1.0)
+        if scroll and attempt < 3:
+            hide_keyboard()
+            adb("shell", "input", "swipe", "160", "480", "160", "260", "300")
+            time.sleep(1.0)
+        time.sleep(0.6)
     print(f"[MISS] {needle!r}")
     LOG.append(("miss", needle, ""))
     return False
@@ -134,7 +138,6 @@ def main():
     type_into_first_field("Aspirin")
     shot("12-add-med-typed")
     # the add-medicine form is taller than the screen; the save button is at the bottom
-    swipe_up(3)
     shot("12b-add-med-bottom")
     tap_text("احفظ الدوا")
     time.sleep(2.5)
