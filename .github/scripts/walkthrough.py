@@ -46,10 +46,18 @@ def hide_keyboard():
     time.sleep(0.8)
 
 
-def tap_text(needle, wait=1.6, dismiss=True, scroll=True):
+def tap_text(needle, wait=1.6, dismiss=True):
+    """Find something by its text and tap it.
+
+    Scrolls to the top first, then walks down a screen at a time, so a button
+    that sits below the fold is found the way a person would find it.
+    """
     if dismiss:
         hide_keyboard()
-    for attempt in range(4):
+    for _ in range(3):
+        adb("shell", "input", "swipe", "160", "250", "160", "520", "250")
+        time.sleep(0.5)
+    for attempt in range(6):
         for n in nodes(dump()):
             if needle in n["text"]:
                 print(f"[tap] {needle!r} -> {n['text']!r} at {n['cx']},{n['cy']}")
@@ -57,11 +65,8 @@ def tap_text(needle, wait=1.6, dismiss=True, scroll=True):
                 adb("shell", "input", "tap", str(n["cx"]), str(n["cy"]))
                 time.sleep(wait)
                 return True
-        if scroll and attempt < 3:
-            hide_keyboard()
-            adb("shell", "input", "swipe", "160", "480", "160", "260", "300")
-            time.sleep(1.0)
-        time.sleep(0.6)
+        adb("shell", "input", "swipe", "160", "500", "160", "280", "300")
+        time.sleep(0.9)
     print(f"[MISS] {needle!r}")
     LOG.append(("miss", needle, ""))
     return False
