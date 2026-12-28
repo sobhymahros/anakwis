@@ -75,6 +75,14 @@ def type_into_first_field(value):
     return True
 
 
+
+def swipe_up(times=1):
+    """The home screen is longer than the screen; scroll before looking for things below."""
+    for _ in range(times):
+        adb("shell", "input", "swipe", "160", "500", "160", "250", "300")
+        time.sleep(1.0)
+
+
 def main():
     shot("01-welcome")
 
@@ -117,6 +125,8 @@ def main():
     time.sleep(1.5)
     shot("10-home-again")
 
+    swipe_up(2)
+    shot("10b-home-scrolled")
     tap_text("ضيف أول دوا", dismiss=False)
     shot("11-add-med-form")
     type_into_first_field("Aspirin")
@@ -129,11 +139,13 @@ def main():
     tap_text("وهبطه بعدين")
     time.sleep(1.2)
 
+    swipe_up(1)
     tap_text("سجّل أكل أو شرب")
     shot("14-food-sheet")
     tap_text("إلغاء")
     time.sleep(1.0)
 
+    swipe_up(2)
     tap_text("تقرير")
     shot("15-report")
     tap_text("معاينة التقرير")
