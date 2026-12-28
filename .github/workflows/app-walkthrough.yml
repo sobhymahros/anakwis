@@ -1,0 +1,68 @@
+name: App walkthrough (screenshots)
+
+# Boots an emulator, installs a built APK, walks the app as a first-time user,
+# and keeps a screenshot of every screen it reaches. Nothing is published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id that holds the APK artifact'
+        required: true
+      artifact_name:
+        description: 'Artifact name to download'
+        required: true
+      api_level:
+        description: 'Android API level for the emulator'
+        required: true
+        default: '35'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ github.event.inputs.artifact_name }}
+          run-id: ${{ github.event.inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Walk the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ github.event.inputs.api_level }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            APK=$(find apk -name '*.apk' | head -1)
+            adb install -r "$APK"
+            adb shell am start -W -n com.anakois.app/.MainActivity
+            sleep 8
+            python3 .github/scripts/walkthrough.py || true
+            ls -la *.png || true
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: walkthrough
+          path: |
+            *.png
+            logcat.txt
+          if-no-files-found: warn
