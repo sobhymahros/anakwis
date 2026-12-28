@@ -90,7 +90,8 @@ function AppInner() {
   const [editMed, setEditMed] = useState<Med | null>(null);
   const [setup, setSetup] = useState(false);
   /** «الحقوني» or «أنا تعبان» pressed with no emergency number saved */
-  const [askContact, setAskContact] = useState<null | 'sos' | 'unwell'>(null);
+  /** where the emergency-number screen came from, so it can go back there */
+  const [emergencyFrom, setEmergencyFrom] = useState<'home' | 'sos' | 'unwell' | 'setup'>('home');
   /** web preview only: ?screen=setup renders the permission sheet for a screenshot */
   const [webSetup] = useState(
     () =>
@@ -267,6 +268,12 @@ function AppInner() {
 
   const saveName = useCallback((name: string, relation?: string) => {
     setState((s) => (s ? { ...s, patientName: name, relation } : s));
+    // first run: capture the emergency number before anyone needs it, but let it be skipped
+    if (!stateRef.current?.emergency) {
+      setEmergencyFrom('setup');
+      setScreen('emergency');
+      return;
+    }
     setScreen((state?.role ?? 'patient') === 'follower' ? 'follower' : 'home');
   }, [state?.role]);
 
@@ -318,25 +325,18 @@ function AppInner() {
 
   const saveContact = useCallback((c: EmergencyContact) => {
     setState((s) => (s ? { ...s, emergency: c } : s));
-    setAskContact(null);
-    setScreen('home');
-  }, []);
+    setScreen(emergencyFrom === 'setup' ? 'home' : emergencyFrom);
+  }, [emergencyFrom]);
 
+  // «الحقوني» and «أنا تعبان» act immediately, with or without a saved number.
+  // Asking for a contact before helping is the one thing this screen must never do.
   const pressSos = useCallback(() => {
-    if (!stateRef.current?.emergency) {
-      setAskContact('sos');
-      return;
-    }
     addEvent('sos');
     startSiren();
     setScreen('sos');
   }, [addEvent]);
 
   const pressUnwell = useCallback(() => {
-    if (!stateRef.current?.emergency) {
-      setAskContact('unwell');
-      return;
-    }
     addEvent('unwell');
     setState((prev) => (prev ? { ...prev, checkState: 'tired', lastCheckAt: new Date().toISOString() } : prev));
     setScreen('unwell');
@@ -495,7 +495,9 @@ function AppInner() {
       {screen === 'emergency' && (
         <Emergency
           initial={emergency}
+          setup={emergencyFrom === 'setup'}
           onSave={saveContact}
+          onSkip={emergencyFrom === 'setup' ? () => setScreen('home') : undefined}
           onClear={() => {
             setState((prev) => {
               if (!prev) return prev;
@@ -505,13 +507,17 @@ function AppInner() {
             });
             setScreen('home');
           }}
-          onBack={() => setScreen('home')}
+          onBack={() => setScreen(emergencyFrom === 'home' ? 'home' : emergencyFrom)}
         />
       )}
-      {(screen === 'sos' || screen === 'unwell') && emergency && (
+      {(screen === 'sos' || screen === 'unwell') && (
         <Sos
           mode={screen === 'sos' ? 'sos' : 'unwell'}
           contact={emergency}
+          onAddContact={() => {
+            setEmergencyFrom(screen === 'sos' ? 'sos' : 'unwell');
+            setScreen('emergency');
+          }}
           onCall={markCalled}
           onStopSiren={() => {
             stopSiren();
@@ -570,32 +576,6 @@ function AppInner() {
       <ReadingSheet visible={sheet === 'reading'} onClose={() => setSheet(null)} onSave={saveReading} />
       <FoodSheet visible={sheet === 'food'} onClose={() => setSheet(null)} onSave={saveFood} />
 
-      {askContact ? (
-        <Modal transparent visible animationType="fade" onRequestClose={() => setAskContact(null)}>
-          <View style={s.overlay}>
-            <View style={s.sheet}>
-              <Text style={s.sheetTitle}>محتاج رقم حد تطمنه الأول</Text>
-              <Text style={s.sheetBody}>
-                {askContact === 'sos'
-                  ? 'عشان «الحقوني» تفتحلك مكالمة، لازم يكون فيه رقم متسجل. سجّل رقم حد قريب منك.'
-                  : 'عشان «أنا تعبان» تفتحلك مكالمة، لازم يكون فيه رقم متسجل. سجّل رقم حد قريب منك.'}
-              </Text>
-              <Pressable
-                style={s.sheetPrimary}
-                onPress={() => {
-                  setAskContact(null);
-                  setScreen('emergency');
-                }}
-              >
-                <Text style={s.sheetPrimaryText}>سجّل رقم الطوارئ</Text>
-              </Pressable>
-              <Pressable style={s.sheetGhost} onPress={() => setAskContact(null)}>
-                <Text style={s.sheetGhostText}>مش دلوقتي</Text>
-              </Pressable>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
     </View>
   );
 }

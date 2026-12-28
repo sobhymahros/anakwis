@@ -14,11 +14,16 @@ export function Emergency({
   onSave,
   onClear,
   onBack,
+  setup = false,
+  onSkip,
 }: {
   initial?: EmergencyContact;
   onSave: (c: EmergencyContact) => void;
   onClear?: () => void;
   onBack: () => void;
+  /** first-run step: the same screen, but it can be passed over */
+  setup?: boolean;
+  onSkip?: () => void;
 }) {
   const [name, setName] = useState(initial?.name ?? '');
   const [phone, setPhone] = useState(initial?.phone ?? '');
@@ -34,7 +39,11 @@ export function Emergency({
 
   return (
     <Screen>
-      <DetailHeader title="رقم الطوارئ" sub="الرقم ده بيفضل على موبايلك" onBack={onBack} />
+      <DetailHeader
+        title="رقم الطوارئ"
+        sub={setup ? 'الرقم اللي هيتكلم منه لو احتاج حاجة' : 'الرقم ده بيفضل على موبايلك'}
+        onBack={onBack}
+      />
 
       <Card style={{ marginTop: 14 }}>
         <SectionTitle>اسم الشخص</SectionTitle>
@@ -70,6 +79,12 @@ export function Emergency({
       <Pressable style={s.save} onPress={save}>
         <Text style={s.saveText}>احفظ الرقم</Text>
       </Pressable>
+
+      {setup && onSkip ? (
+        <Pressable style={s.skip} onPress={onSkip}>
+          <Text style={s.skipText}>بعدين — مش دلوقتي</Text>
+        </Pressable>
+      ) : null}
 
       <Pressable style={s.ambulance} onPress={() => Linking.openURL('tel:123').catch(() => {})}>
         <Text style={s.ambulanceText}>اتصل بالإسعاف ١٢٣</Text>
@@ -112,4 +127,6 @@ const s = StyleSheet.create({
   ambulanceNote: { fontFamily: FONT, fontSize: 12.5, color: C.sub, textAlign: 'right', marginTop: 8, lineHeight: 19 },
   clear: { marginTop: 12, borderRadius: 16, paddingVertical: 14, alignItems: 'center', borderWidth: 1.5, borderColor: '#F3C9C2', backgroundColor: '#fff' },
   clearText: { fontFamily: FONT, fontSize: 16, fontWeight: '800', color: C.red },
+  skip: { marginTop: 10, paddingVertical: 14, alignItems: 'center' },
+  skipText: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.sub },
 });

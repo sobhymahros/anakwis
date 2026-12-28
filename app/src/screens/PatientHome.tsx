@@ -115,7 +115,6 @@ export function PatientHome({ variant, meds = [], choices = {}, onChoice, onRepo
   // they name, and the two that are not built yet say so instead of doing nothing.
   const scrollRef = useRef<ScrollView>(null);
   const medsY = useRef(0);
-  const [soon, setSoon] = useState<null | 'labs' | 'xray'>(null);
   const openMeds = () => {
     if (!meds.length) {
       onAddMed?.();
@@ -226,28 +225,11 @@ export function PatientHome({ variant, meds = [], choices = {}, onChoice, onRepo
         <Pressable onPress={onAddFood} style={s.tileWrap}>
           <Tile icon="food" label="أكل وشرب" tint="#FDF1DE" color={C.amber} />
         </Pressable>
-        <Pressable onPress={() => setSoon('labs')} style={s.tileWrap}>
-          <Tile icon="flask" label="التحاليل" tint={C.blueTint} color={C.blue} />
-        </Pressable>
-        <Pressable onPress={() => setSoon('xray')} style={s.tileWrap}>
-          <Tile icon="xray" label="الأشعة" tint={C.purpleTint} color={C.purple} />
-        </Pressable>
         <Pressable onPress={onReport} style={s.tileWrap}>
           <Tile icon="doc" label="تقرير" tint="#F1F3EE" color={C.onLight} />
         </Pressable>
       </View>
 
-      {soon ? (
-        <View style={s.soonCard}>
-          <Text style={s.soonTitle}>{soon === 'labs' ? 'التحاليل' : 'الأشعة'} — لسه مش جوه التطبيق</Text>
-          <Text style={s.soonBody}>
-            مفيش مكان ترفع فيه صورة التحليل أو الأشعة في النسخة دي. لما تتضاف، هتلاقيها هنا وهتظهر في التقرير.
-          </Text>
-          <Pressable onPress={() => setSoon(null)} style={s.soonClose}>
-            <Text style={s.soonCloseText}>تمام</Text>
-          </Pressable>
-        </View>
-      ) : null}
 
       <View onLayout={(e) => { medsY.current = e.nativeEvent.layout.y; }}>
       <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}>

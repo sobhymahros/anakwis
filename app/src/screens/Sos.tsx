@@ -7,9 +7,15 @@ import type { EmergencyContact } from '../store';
 
 /**
  * Two states, one screen:
- *  - 'sos'    : «الحقوني». The siren is already ringing and loops until it is stopped here.
- *  - 'unwell' : «أنا تعبان». Calm, no siren, offers the same call, with a button to start the siren.
- * Neither state contacts anyone by itself: the call button opens the phone dialler with the number filled.
+ *  - 'sos'    : «الحقوني».
+ *  - 'unwell' : «أنا تعبان». Calm, offers the same call, with a button to start the siren.
+ *
+ * The screen never blocks on setup. With a saved contact it offers that contact;
+ * with none it offers the ambulance number straight away and asks for a contact
+ * afterwards, never before.
+ *
+ * Nothing here dials by itself: the buttons open the dialler with the number
+ * filled in, and the patient presses call.
  */
 export function Sos({
   mode,
@@ -18,25 +24,38 @@ export function Sos({
   onStopSiren,
   onStartSiren,
   onDone,
+  onAddContact,
 }: {
   mode: 'sos' | 'unwell';
-  contact: EmergencyContact;
+  contact?: EmergencyContact;
   onCall: () => void;
   onStopSiren: () => void;
   onStartSiren: () => void;
   onDone: () => void;
+  onAddContact?: () => void;
 }) {
   const sos = mode === 'sos';
   const accent = sos ? C.alarm : C.amber;
+  const hasContact = !!contact;
+
   const whatsapp = () => {
+    if (!contact) return;
     const digits = contact.phone.replace(/[^\d]/g, '');
     const intl = digits.startsWith('0') ? `20${digits.slice(1)}` : digits;
     Linking.openURL(`https://wa.me/${intl}`).catch(() => {});
   };
-  const call = () => {
+
+  const callContact = () => {
+    if (!contact) return;
     onCall();
     const digits = contact.phone.replace(/[^\d+]/g, '');
     Linking.openURL(`tel:${digits}`).catch(() => {});
+  };
+
+  /** The one action that must always be there, contact saved or not. */
+  const callAmbulance = () => {
+    onCall();
+    Linking.openURL('tel:123').catch(() => {});
   };
 
   return (
@@ -50,19 +69,38 @@ export function Sos({
 
           <Text style={s.title}>{sos ? 'الحقوني' : 'إنت قلت إنك تعبان'}</Text>
           <Text style={s.sub}>
-            {sos ? 'الجرس شغال وبيفضل يرن لحد ما توقفه.' : 'تقدر تكلم حد يطمن عليك.'}
+            {sos
+              ? hasContact
+                ? 'كلّم حد قريب منك، أو الإسعاف.'
+                : 'دوس على الإسعاف تحت. ولو حابب، ضيف رقم حد قريب منك بعدين.'
+              : hasContact
+                ? 'تقدر تكلم حد يطمن عليك.'
+                : 'تقدر تكلم الإسعاف، أو تضيف رقم حد قريب منك بعدين.'}
           </Text>
 
           <View style={{ flex: 1 }} />
 
-          <Pressable onPress={call} style={[s.call, shadow.green]}>
+          <Pressable onPress={callAmbulance} style={[s.ambulance, shadow.green]}>
             <Icon name="phone" size={26} color="#fff" sw={2.3} />
-            <Text style={s.callText}>اتصل بـ {contact.name}</Text>
+            <Text style={s.ambulanceText}>اتصل بالإسعاف ١٢٣</Text>
           </Pressable>
 
-          <Pressable onPress={whatsapp} style={s.wa}>
-            <Text style={s.waText}>واتساب {contact.name}</Text>
-          </Pressable>
+          {hasContact ? (
+            <>
+              <Pressable onPress={callContact} style={s.call}>
+                <Icon name="phone" size={22} color={C.green} sw={2.3} />
+                <Text style={s.callText}>اتصل بـ {contact!.name}</Text>
+              </Pressable>
+              <Pressable onPress={whatsapp} style={s.wa}>
+                <Text style={s.waText}>واتساب {contact!.name}</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable onPress={onAddContact} style={s.addContact}>
+              <Icon name="plus" size={20} color={C.green} sw={2.4} />
+              <Text style={s.addContactText}>ضيف رقم حد قريب منك</Text>
+            </Pressable>
+          )}
 
           {sos ? (
             <Pressable onPress={onStopSiren} style={s.stop}>
@@ -81,7 +119,7 @@ export function Sos({
             </>
           )}
 
-          <Hint style={{ marginTop: 10 }}>مفيش حد اتبلّغ لوحده. المكالمة إنت اللي بتعملها من هنا.</Hint>
+          <Hint style={{ marginTop: 10 }}>التطبيق ما بيكلمش حد لوحده: بيفتحلك المكالمة وإنت اللي بتدوس اتصال.</Hint>
           {Platform.OS === 'web' ? (
             <Hint style={{ marginTop: 4 }}>الجرس بصوت عالي شغال في تطبيق الأندرويد بس.</Hint>
           ) : null}
@@ -98,10 +136,14 @@ const s = StyleSheet.create({
   circle: { width: 150, height: 150, borderRadius: 75, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginTop: 26, ...shadow.alarm },
   title: { fontFamily: FONT, fontSize: 38, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 18 },
   sub: { fontFamily: FONT, fontSize: 17, fontWeight: '700', color: C.onLight, textAlign: 'center', marginTop: 8, lineHeight: 26 },
-  call: { height: 84, borderRadius: 20, backgroundColor: C.green, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  callText: { fontFamily: FONT, fontSize: 24, fontWeight: '800', color: '#fff' },
+  ambulance: { height: 84, borderRadius: 20, backgroundColor: C.red, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  ambulanceText: { fontFamily: FONT, fontSize: 24, fontWeight: '800', color: '#fff' },
+  call: { marginTop: 10, height: 64, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#CFE7DA', flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  callText: { fontFamily: FONT, fontSize: 20, fontWeight: '800', color: C.green },
   wa: { marginTop: 10, height: 52, borderRadius: 16, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#CFE7DA', alignItems: 'center', justifyContent: 'center' },
   waText: { fontSize: 17, fontWeight: '800', color: C.green, fontFamily: FONT },
+  addContact: { marginTop: 10, height: 56, borderRadius: 16, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#CFE7DA', flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  addContactText: { fontFamily: FONT, fontSize: 17, fontWeight: '800', color: C.green },
   stop: { marginTop: 12, height: 68, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#E2E6DE', flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8 },
   stopText: { fontFamily: FONT, fontSize: 20, fontWeight: '800', color: C.onLight },
   siren: { marginTop: 12, height: 62, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.amberBorder, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8 },
