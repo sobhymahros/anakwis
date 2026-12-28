@@ -77,6 +77,9 @@ def main():
         adb("shell", "input", "text", "Sobhy")
         time.sleep(1.0)
     shot("03-name-typed")
+    # the keyboard covers the button: put it away before looking for it
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1.2)
     tap_text("كمّل")
     time.sleep(2.0)
     shot("04-home")
