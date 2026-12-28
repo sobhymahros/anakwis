@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Walks the app on a booted emulator, screenshotting each screen.
-
-Finds things to tap by their visible Arabic text through uiautomator, so it
-does not depend on pixel coordinates.
-"""
+"""Walks the app on a booted emulator as a first-time user and screenshots every
+screen it reaches. Taps are found by visible text, not pixel coordinates."""
 import re
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 
-SHOTS = []
+LOG = []
 
 
 def adb(*args, timeout=120):
@@ -19,11 +16,9 @@ def adb(*args, timeout=120):
 
 
 def shot(name):
-    path = f"{name}.png"
-    with open(path, "wb") as f:
+    with open(f"{name}.png", "wb") as f:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=f, timeout=120)
-    SHOTS.append(path)
-    print(f"[shot] {path}")
+    print(f"[shot] {name}")
 
 
 def dump():
@@ -38,104 +33,118 @@ def nodes(xml):
         return []
     out = []
     for n in root.iter("node"):
-        t = (n.get("text") or "") + " " + (n.get("content-desc") or "")
-        b = n.get("bounds") or ""
-        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
-        if m and t.strip():
+        t = ((n.get("text") or "") + " " + (n.get("content-desc") or "")).strip()
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds") or "")
+        if m and t:
             x1, y1, x2, y2 = map(int, m.groups())
-            out.append({"text": t.strip(), "cx": (x1 + x2) // 2, "cy": (y1 + y2) // 2,
-                        "cls": n.get("class")})
+            out.append({"text": t, "cx": (x1 + x2) // 2, "cy": (y1 + y2) // 2, "cls": n.get("class")})
     return out
 
 
-def tap_text(needle, wait=1.5, exact=False):
+def hide_keyboard():
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.8)
+
+
+def tap_text(needle, wait=1.6, dismiss=True):
+    if dismiss:
+        hide_keyboard()
     for _ in range(3):
         for n in nodes(dump()):
-            hit = (n["text"] == needle) if exact else (needle in n["text"])
-            if hit:
+            if needle in n["text"]:
                 print(f"[tap] {needle!r} -> {n['text']!r} at {n['cx']},{n['cy']}")
+                LOG.append(("tap", needle, n["text"]))
                 adb("shell", "input", "tap", str(n["cx"]), str(n["cy"]))
                 time.sleep(wait)
                 return True
         time.sleep(1.0)
-    print(f"[miss] could not find {needle!r}")
+    print(f"[MISS] {needle!r}")
+    LOG.append(("miss", needle, ""))
     return False
 
 
+def type_into_first_field(value):
+    f = next((n for n in nodes(dump()) if "EditText" in (n["cls"] or "")), None)
+    if not f:
+        print("[MISS] no text field")
+        return False
+    adb("shell", "input", "tap", str(f["cx"]), str(f["cy"]))
+    time.sleep(0.6)
+    adb("shell", "input", "text", value)
+    time.sleep(0.8)
+    return True
+
+
+def back():
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1.4)
+
+
 def main():
-    adb("shell", "wm", "size")
     shot("01-welcome")
 
-    tap_text("ده ليا أنا")
-    time.sleep(1.0)
+    tap_text("ده ليا أنا", dismiss=False)
     shot("02-name")
-
-    field = next((n for n in nodes(dump()) if "EditText" in (n["cls"] or "")), None)
-    if field:
-        adb("shell", "input", "tap", str(field["cx"]), str(field["cy"]))
-        time.sleep(0.8)
-        adb("shell", "input", "text", "Sobhy")
-        time.sleep(1.0)
+    type_into_first_field("Sobhy")
     shot("03-name-typed")
-    # the keyboard covers the button: put it away before looking for it
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.2)
     tap_text("كمّل")
-    time.sleep(2.0)
-    shot("04-home")
+    time.sleep(2)
+    shot("04-emergency-step")
 
-    tap_text("أنا كويس")
-    shot("05-after-checkin")
-    tap_text("الحقوني")
-    time.sleep(1.0)
-    shot("06-sos")
-    adb("shell", "input", "keyevent", "4")
+    # the new first-run step: save a number, then land on home
+    type_into_first_field("Mona")
+    hide_keyboard()
+    fields = [n for n in nodes(dump()) if "EditText" in (n["cls"] or "")]
+    if len(fields) >= 2:
+        adb("shell", "input", "tap", str(fields[1]["cx"]), str(fields[1]["cy"]))
+        time.sleep(0.6)
+        adb("shell", "input", "text", "01000000000")
+        time.sleep(0.8)
+    shot("05-emergency-filled")
+    tap_text("احفظ الرقم")
     time.sleep(1.5)
+    shot("06-home")
 
-    tap_text("أنا تعبان")
-    time.sleep(1.0)
-    shot("07-unwell")
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.5)
+    tap_text("أنا كويس", dismiss=False)
+    shot("07-after-checkin")
 
-    tap_text("تقرير")
-    time.sleep(1.5)
-    shot("08-report")
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.5)
+    tap_text("أنا تعبان", dismiss=False)
+    time.sleep(1.2)
+    shot("08-unwell-with-contact")
+    back()
 
-    tap_text("التحاليل")
-    time.sleep(1.0)
-    shot("09-labs")
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.5)
+    tap_text("الحقوني", dismiss=False)
+    time.sleep(1.2)
+    shot("09-sos-with-contact")
+    back()
 
-    tap_text("ضيف أول دوا")
-    time.sleep(1.5)
-    shot("10-add-med")
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.5)
-
-    tap_text("سجّل قراءة")
-    time.sleep(1.0)
-    shot("11-reading-sheet")
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.0)
+    tap_text("ضيف أول دوا", dismiss=False)
+    shot("10-add-med-form")
+    type_into_first_field("Aspirin")
+    shot("11-add-med-typed")
+    tap_text("احفظ الدوا")
+    time.sleep(2)
+    shot("12-after-saving-med")
 
     tap_text("سجّل أكل أو شرب")
-    time.sleep(1.0)
-    shot("12-food-sheet")
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.0)
+    shot("13-food-sheet")
+    back()
 
-    tap_text("جرّب المنبّه")
-    time.sleep(1.5)
-    shot("13-test-alarm")
+    tap_text("تقرير")
+    shot("14-report")
+    tap_text("معاينة التقرير")
+    shot("15-report-preview")
+    back()
+    back()
+
+    shot("16-home-tiles")
 
     with open("logcat.txt", "w") as f:
         f.write(adb("logcat", "-d"))
-
-    print("SHOTS:", SHOTS)
+    with open("walk-log.txt", "w") as f:
+        for row in LOG:
+            f.write(" ".join(str(x) for x in row) + "\n")
+    print("DONE")
     return 0
 
 
