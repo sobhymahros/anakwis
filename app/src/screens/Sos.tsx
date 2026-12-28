@@ -131,8 +131,8 @@ export function Sos({
 
 const s = StyleSheet.create({
   root: { flex: 1, alignItems: 'center' },
-  scroll: { flexGrow: 1, justifyContent: 'center' },
-  inner: { flex: 1, width: '100%', maxWidth: 430, paddingHorizontal: 18, paddingBottom: 16 },
+  scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 18 },
+  inner: { flex: 1, alignSelf: 'stretch', maxWidth: 430, paddingBottom: 16 },
   circle: { width: 150, height: 150, borderRadius: 75, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginTop: 26, ...shadow.alarm },
   title: { fontFamily: FONT, fontSize: 38, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 18 },
   sub: { fontFamily: FONT, fontSize: 17, fontWeight: '700', color: C.onLight, textAlign: 'center', marginTop: 8, lineHeight: 26 },
