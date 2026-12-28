@@ -75,11 +75,6 @@ def type_into_first_field(value):
     return True
 
 
-def back():
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(1.4)
-
-
 def main():
     shot("01-welcome")
 
@@ -91,7 +86,7 @@ def main():
     time.sleep(2)
     shot("04-emergency-step")
 
-    # the new first-run step: save a number, then land on home
+    # fill the first-run emergency number, then land on home
     type_into_first_field("Mona")
     hide_keyboard()
     fields = [n for n in nodes(dump()) if "EditText" in (n["cls"] or "")]
@@ -102,7 +97,7 @@ def main():
         time.sleep(0.8)
     shot("05-emergency-filled")
     tap_text("احفظ الرقم")
-    time.sleep(1.5)
+    time.sleep(1.8)
     shot("06-home")
 
     tap_text("أنا كويس", dismiss=False)
@@ -111,33 +106,44 @@ def main():
     tap_text("أنا تعبان", dismiss=False)
     time.sleep(1.2)
     shot("08-unwell-with-contact")
-    back()
+    tap_text("رجعت كويس")
+    time.sleep(1.2)
 
     tap_text("الحقوني", dismiss=False)
     time.sleep(1.2)
     shot("09-sos-with-contact")
-    back()
+    # the back gesture is blocked on this screen by design; its own button is the way out
+    tap_text("وقف الجرس")
+    time.sleep(1.5)
+    shot("10-home-again")
 
     tap_text("ضيف أول دوا", dismiss=False)
-    shot("10-add-med-form")
+    shot("11-add-med-form")
     type_into_first_field("Aspirin")
-    shot("11-add-med-typed")
+    shot("12-add-med-typed")
     tap_text("احفظ الدوا")
-    time.sleep(2)
-    shot("12-after-saving-med")
+    time.sleep(2.5)
+    shot("13-after-saving-med")
+
+    # the alarm permission sheet is meant to appear here, on the first saved medicine
+    tap_text("وهبطه بعدين")
+    time.sleep(1.2)
 
     tap_text("سجّل أكل أو شرب")
-    shot("13-food-sheet")
-    back()
+    shot("14-food-sheet")
+    tap_text("إلغاء")
+    time.sleep(1.0)
 
     tap_text("تقرير")
-    shot("14-report")
+    shot("15-report")
     tap_text("معاينة التقرير")
-    shot("15-report-preview")
-    back()
-    back()
+    shot("16-report-preview")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1.2)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(1.5)
 
-    shot("16-home-tiles")
+    shot("17-home-tiles")
 
     with open("logcat.txt", "w") as f:
         f.write(adb("logcat", "-d"))

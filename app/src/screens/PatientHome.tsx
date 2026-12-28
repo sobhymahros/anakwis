@@ -66,6 +66,8 @@ export function PatientHome({ variant, meds = [], choices = {}, onChoice, onRepo
   // the last check-in time that already passed today
   const missedCheckin = (() => {
     if (!checkins?.enabled || !checkins.times.length) return null;
+    // never accuse someone who has not started yet: no "you missed 10:00" on the first day
+    if (!lastCheckAt) return null;
     const now = new Date();
     const nowMin = now.getHours() * 60 + now.getMinutes();
     const passed = checkins.times
