@@ -49,13 +49,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            APK=$(find apk -name '*.apk' | head -1)
-            adb install -r "$APK"
-            adb shell am start -W -n com.anakois.app/.MainActivity
-            sleep 8
-            python3 .github/scripts/walkthrough.py || true
-            ls -la *.png || true
+          script: bash .github/scripts/run-walkthrough.sh
 
       - name: Keep the screenshots
         if: always()
