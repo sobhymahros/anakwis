@@ -59,4 +59,5 @@ jobs:
           path: |
             *.png
             logcat.txt
+            walk-log.txt
           if-no-files-found: warn
