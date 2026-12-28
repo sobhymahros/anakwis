@@ -131,6 +131,9 @@ def main():
     shot("11-add-med-form")
     type_into_first_field("Aspirin")
     shot("12-add-med-typed")
+    # the add-medicine form is taller than the screen; the save button is at the bottom
+    swipe_up(3)
+    shot("12b-add-med-bottom")
     tap_text("احفظ الدوا")
     time.sleep(2.5)
     shot("13-after-saving-med")
