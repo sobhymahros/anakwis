@@ -81,8 +81,8 @@ export function Sos({
           <View style={{ flex: 1 }} />
 
           <Pressable onPress={callAmbulance} style={[s.ambulance, shadow.green]}>
-            <Icon name="phone" size={26} color="#fff" sw={2.3} />
-            <Text style={s.ambulanceText}>اتصل بالإسعاف ١٢٣</Text>
+            <Icon name="phone" size={24} color="#fff" sw={2.3} />
+            <Text style={s.ambulanceText} numberOfLines={1}>اتصل بالإسعاف ١٢٣</Text>
           </Pressable>
 
           {hasContact ? (
@@ -137,7 +137,7 @@ const s = StyleSheet.create({
   title: { fontFamily: FONT, fontSize: 38, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 18 },
   sub: { fontFamily: FONT, fontSize: 17, fontWeight: '700', color: C.onLight, textAlign: 'center', marginTop: 8, lineHeight: 26 },
   ambulance: { height: 84, borderRadius: 20, backgroundColor: C.red, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 10 },
-  ambulanceText: { fontFamily: FONT, fontSize: 20, fontWeight: '800', color: '#fff', flexShrink: 1 },
+  ambulanceText: { fontFamily: FONT, fontSize: 18, fontWeight: '800', color: '#fff', flexShrink: 1 },
   call: { marginTop: 10, height: 64, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#CFE7DA', flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8 },
   callText: { fontFamily: FONT, fontSize: 20, fontWeight: '800', color: C.green },
   wa: { marginTop: 10, height: 52, borderRadius: 16, backgroundColor: '#fff', borderWidth: 1.5, borderColor: '#CFE7DA', alignItems: 'center', justifyContent: 'center' },

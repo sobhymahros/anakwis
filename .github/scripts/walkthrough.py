@@ -77,7 +77,9 @@ def type_into_first_field(value):
 
 
 def swipe_up(times=1):
-    """The home screen is longer than the screen; scroll before looking for things below."""
+    """The screens are taller than the screen; scroll before looking below the fold.
+    The keyboard must be down first, or the swipes land on it instead of the form."""
+    hide_keyboard()
     for _ in range(times):
         adb("shell", "input", "swipe", "160", "500", "160", "250", "300")
         time.sleep(1.0)
