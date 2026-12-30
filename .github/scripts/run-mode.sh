@@ -31,6 +31,8 @@ adb logcat -d > "qa/logcat-$MODE.txt" || true
 adb shell ls -l /sdcard/Download > "qa/downloads-$MODE.txt" 2>&1 || true
 adb shell ls -R /sdcard/Download > "qa/downloads-tree-$MODE.txt" 2>&1 || true
 adb shell content query --uri content://media/external/downloads --projection _display_name:_data >> "qa/pdfs-$MODE.txt" 2>&1 || true
+adb shell content query --uri content://media/external/file --projection _display_name:_data >> "qa/pdfs-$MODE.txt" 2>&1 || true
+adb shell content query --uri content://media/external/file --projection _display_name:_data 2>/dev/null | grep -i pdf >> "qa/pdfs-$MODE.txt" 2>&1 || true
 adb shell find /sdcard/Download -name "*.pdf" >> "qa/pdfs-$MODE.txt" 2>&1 || true
 # the folder picker can create the folder outside Download, so search the whole card
 adb shell find /sdcard -name "*.pdf" 2>/dev/null >> "qa/pdfs-$MODE.txt" || true
