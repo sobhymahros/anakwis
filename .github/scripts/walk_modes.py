@@ -269,26 +269,23 @@ def walk_join():
     if not invite:
         Q.log("[SKIP] no invite to paste")
         return
-    # The paste field is fragile in an emulator (Android's paste key also types a
-    # character), and the app has a plain two-field way in: the code, then the key.
-    m = re.match(r"#([A-Z2-9]{6})\.([0-9a-f]+)", invite)
-    if m:
-        code, key = m.group(1), m.group(2)
-        Q.tap("اكتب الكود بنفسك")
-        time.sleep(1.2)
-        Q.mark("j1b-manual-entry", ["الكود", "المفتاح"])
-        ok_code = Q.type_index(0, code)
-        ok_key = Q.type_index(1, key)
-        Q.log(f"[join] code typed={ok_code} key typed={ok_key}")
-        # «اربط» is also the first words of the screen title, so it has to be exact
-        Q.tap("اربط", exact=True, scroll=True)
-    else:
-        Q.log("[join] could not parse the invitation; falling back to the paste field")
-        Q.type_index(0, invite)
-        Q.tap("كمّل")
-        time.sleep(28)
-        expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
-        return
+    # Typing here is hopeless in an emulator: the keyboard autocorrects a hex key
+    # into junk ("...BB0 TO TO TRY"). Paste the whole message through the field's
+    # own menu instead: no key events, no suggestions, exactly what a person does.
+    fields = Q.edit_fields()
+    if fields:
+        Q.tap_node(fields[0], 1.2)
+        pasted = Q.paste_from_menu()
+        Q.log(f"[join] menu paste: {pasted}")
+        time.sleep(1.5)
+        after = Q.edit_fields()
+        got = (after[0]["text"] if after else "") or ""
+        Q.log(f"[join] field reads {got[:60]!r} ... {got[-24:]!r}")
+        if invite.split(".")[-1] not in got:
+            Q.log("[join] the menu paste did not land; typing the message")
+            Q.type_index(0, invite)
+    Q.hide_keyboard()
+    Q.tap("كمّل", exact=True, scroll=True)
     time.sleep(28)  # the claim call has a 15s timeout; give it room before judging
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
 
