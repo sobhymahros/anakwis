@@ -148,8 +148,14 @@ def add_follower():
 
 
 def make_invite():
-    Q.tap("اعمل دعوة")
-    time.sleep(5)
+    for attempt in range(3):
+        Q.tap("اعمل دعوة")
+        time.sleep(6)
+        if any("الكود:" in t for t in Q.screen_texts()):
+            break
+        Q.log(f"[invite] no code after attempt {attempt + 1}; pressing again")
+        Q.tap("اعمل دعوة")
+        time.sleep(8)
     texts = Q.mark("a12-invite-made", ["واتساب", "الكود"])
     invite = ""
     for t in texts:
@@ -280,6 +286,9 @@ def walk_join():
         Q.log("[join] could not parse the invitation; falling back to the paste field")
         Q.type_index(0, invite)
         Q.tap("كمّل")
+        time.sleep(28)
+        expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
+        return
     time.sleep(28)  # the claim call has a 15s timeout; give it room before judging
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
 
