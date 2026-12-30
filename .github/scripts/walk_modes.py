@@ -219,6 +219,9 @@ def walk_sos():
     patient_first_run()
     add_medicine()
     add_follower()
+    Q.back()  # the follower list is a screen of its own; «أنا تعبان» lives on home
+    time.sleep(1.2)
+    Q.mark("s0-home", ["أنا تعبان"])
     Q.tap("أنا تعبان")
     time.sleep(2)
     Q.mark("s1-unwell", ["مكالمة", "واتساب", "الجرس"])
