@@ -2,7 +2,7 @@
 # Runs inside the emulator job once the emulator is booted.
 set -x
 mkdir -p qa
-APK_URL="https://github.com/sobhymahros/anakwis/releases/download/build-3/anakois-1.5.5.apk"
+APK_URL="https://github.com/sobhymahros/anakwis/releases/download/build-10/anakois-1.6.0-keystore.apk"
 curl -sSL --retry 3 -o qa/anakois-1.5.5.apk "$APK_URL"
 ls -l qa/anakois-1.5.5.apk
 sha256sum qa/anakois-1.5.5.apk
