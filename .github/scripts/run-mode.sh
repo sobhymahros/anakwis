@@ -15,6 +15,10 @@ adb shell input keyevent 82 || true
 adb shell pm grant com.anakois.app android.permission.POST_NOTIFICATIONS || true
 adb shell pm grant com.anakois.app android.permission.CAMERA || true
 adb shell appops set com.anakois.app SCHEDULE_EXACT_ALARM allow || true
+# can the emulator reach the internet at all? the invite call needs it
+adb shell ping -c 1 -W 3 1.1.1.1 > "qa/net-$MODE.txt" 2>&1 || true
+adb shell ping -c 1 -W 3 anakois-api.pages.dev >> "qa/net-$MODE.txt" 2>&1 || true
+adb shell getprop | grep -i dns >> "qa/net-$MODE.txt" 2>&1 || true
 MODE="$MODE" python3 .github/scripts/walk_modes.py 2>&1 | tee "qa/console-$MODE.txt" || true
 adb logcat -d > "qa/logcat-$MODE.txt" || true
 adb shell ls -l /sdcard/Download > "qa/downloads-$MODE.txt" 2>&1 || true
