@@ -171,8 +171,16 @@ export async function downloadReport(input: ReportInput, fileName: string): Prom
   const uri = await renderPdf(input);
   if (!uri) return { ok: false };
   try {
+    // expo-file-system 58 moved the file helpers to its legacy entry point; the
+    // top-level module no longer has documentDirectory or StorageAccessFramework,
+    // so every save threw and the screen said «معرفناش نحفظ الملف»
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const FileSystem = require('expo-file-system');
+    let FileSystem: any;
+    try {
+      FileSystem = require('expo-file-system/legacy');
+    } catch {
+      FileSystem = require('expo-file-system');
+    }
     if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
       const perm = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
       if (!perm.granted) return { ok: false };
