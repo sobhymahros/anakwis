@@ -170,7 +170,14 @@ def type_index(index, value, tries=4):
     what that looked like from the outside. React Native puts the placeholder
     inside the input, so the fields are counted in order, and after each attempt
     the field is read back."""
+    sig = tuple(t for t in screen_texts() if t)[:10]
     for attempt in range(tries):
+        if attempt and tuple(t for t in screen_texts() if t)[:10] != sig:
+            # the screen moved on under us; typing again would write into whatever
+            # is there now, which is how a reading ended up in the name field
+            log(f"[type] screen changed before field {index} could be filled; stopping")
+            hide_keyboard()
+            return False
         fields = edit_fields()
         if len(fields) <= index:
             log(f"[MISS] no text field at index {index} (found {len(fields)})")
