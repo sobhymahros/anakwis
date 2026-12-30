@@ -150,23 +150,46 @@ def edit_fields():
     return [x for x in nodes() if "EditText" in x["cls"]]
 
 
-def type_index(index, value):
-    """Type into the index-th text field on screen. React Native places the
-    placeholder inside the input, so matching by text is unreliable: the fields
-    are counted in order instead."""
-    fields = edit_fields()
-    if len(fields) <= index:
-        log(f"[MISS] no text field at index {index} (found {len(fields)})")
-        return False
-    n = fields[index]
-    tap_node(n, 0.9)
-    clear_field()
-    adb("shell", "input", "text", value.replace(" ", "%s"))
-    time.sleep(0.8)
-    # the keyboard covers the button underneath it; back closes the keyboard
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.7)
-    return True
+def keyboard_shown():
+    return "mInputShown=true" in adb("shell", "dumpsys", "input_method", timeout=60)
+
+
+def hide_keyboard():
+    """Back closes the keyboard, but on a screen with no keyboard it navigates
+    away, so only press it when the keyboard is actually up."""
+    if keyboard_shown():
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(0.8)
+
+
+def type_index(index, value, tries=4):
+    """Type into the index-th text field on screen, and prove the text landed.
+
+    A field on a sheet that is still animating in swallows the first tap, and the
+    walk used to carry on as if it had typed: a medicine saved with no name is
+    what that looked like from the outside. React Native puts the placeholder
+    inside the input, so the fields are counted in order, and after each attempt
+    the field is read back."""
+    for attempt in range(tries):
+        fields = edit_fields()
+        if len(fields) <= index:
+            log(f"[MISS] no text field at index {index} (found {len(fields)})")
+            time.sleep(1.5)
+            continue
+        tap_node(fields[index], 1.0)
+        clear_field()
+        adb("shell", "input", "text", value.replace(" ", "%s"))
+        time.sleep(1.0)
+        after = edit_fields()
+        got = (after[index]["text"] if len(after) > index else "") or ""
+        if value.split("/")[0].split(" ")[0].lower()[:4] in got.lower():
+            log(f"[type] field {index} = {got!r}")
+            hide_keyboard()
+            return True
+        log(f"[retry] field {index} reads {got!r} after typing {value!r} (attempt {attempt + 1})")
+        time.sleep(1.2)
+    hide_keyboard()
+    return False
 
 
 def type_into(placeholder, value):
@@ -181,8 +204,7 @@ def type_into(placeholder, value):
     clear_field()
     adb("shell", "input", "text", value.replace(" ", "%s"))
     time.sleep(0.8)
-    adb("shell", "input", "keyevent", "4")
-    time.sleep(0.7)
+    hide_keyboard()
     return True
 
 

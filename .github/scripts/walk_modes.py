@@ -77,10 +77,16 @@ def close_setup_sheet():
 
 def add_medicine(name="Concor"):
     Q.tap("ضيف أول دوا")
+    time.sleep(2)  # the sheet slides in; a tap during the animation is swallowed
     Q.mark("a5-addmed", ["اسم الدوا"])
-    Q.type_index(0, name)
+    typed = Q.type_index(0, name)
+    Q.log(f"[medicine] name typed: {typed}")
+    Q.mark("a5b-addmed-filled")
     Q.tap("احفظ الدوا")
-    time.sleep(2)
+    time.sleep(2.5)
+    texts = Q.screen_texts()
+    if Q.has(texts, "إضافة دوا"):
+        Q.log("[medicine] STILL ON THE ADD SCREEN after saving: the save did not go through")
     close_setup_sheet()
     return Q.mark("a6-home-after-med", [name])
 
