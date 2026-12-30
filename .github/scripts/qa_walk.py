@@ -138,6 +138,9 @@ def type_index(index, value):
     tap_node(n, 0.9)
     adb("shell", "input", "text", value.replace(" ", "%s"))
     time.sleep(0.8)
+    # the keyboard covers the button underneath it; back closes the keyboard
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.7)
     return True
 
 
@@ -152,6 +155,8 @@ def type_into(placeholder, value):
     tap_node(n, 0.9)
     adb("shell", "input", "text", value.replace(" ", "%s"))
     time.sleep(0.8)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(0.7)
     return True
 
 
