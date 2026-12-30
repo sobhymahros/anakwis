@@ -263,36 +263,22 @@ def walk_join():
     if not invite:
         Q.log("[SKIP] no invite to paste")
         return
-    # KEYCODE_PASTE leaves a stray character on this field, which corrupts the
-    # code, so type the invitation instead: it is plain ASCII.
-    typed = Q.type_index(0, invite)
-    after = Q.edit_fields()
-    got = (after[0]["text"] if after else "") or ""
-    Q.log(f"[join] typed: {typed}, field reads {got[:80]!r}")
-    if invite.split(".")[-1] not in got:
-        Q.log("[join] typing did not land; trying the clipboard")
-        fields = Q.edit_fields()
-        if fields:
-            Q.tap_node(fields[0], 1.2)
-            Q.paste_clipboard()
-            time.sleep(2.5)
-            after = Q.edit_fields()
-            got = (after[0]["text"] if after else "") or ""
-            tail = invite.split(".")[-1]
-            if tail not in got:
-                time.sleep(1.8)  # the dump can be one render behind the paste
-                after = Q.edit_fields()
-                got = (after[0]["text"] if after else "") or ""
-            Q.log(f"[join] after paste reads {got[:80]!r}")
-            # KEYCODE_PASTE also lands as a character on this field: every
-            # observed paste ended exactly one character longer than the
-            # invitation, which corrupted the code. Drop that character.
-            Q.adb("shell", "input", "keyevent", "67")
-            time.sleep(1.2)
-            after = Q.edit_fields()
-            got = (after[0]["text"] if after else "") or ""
-            Q.log(f"[join] after removing the stray character: {got[-24:]!r}")
-    Q.tap("كمّل")
+    # The paste field is fragile in an emulator (Android's paste key also types a
+    # character), and the app has a plain two-field way in: the code, then the key.
+    m = re.match(r"#([A-Z2-9]{6})\.([0-9a-f]+)", invite)
+    if m:
+        code, key = m.group(1), m.group(2)
+        Q.tap("اكتب الكود بنفسك")
+        time.sleep(1.2)
+        Q.mark("j1b-manual-entry", ["الكود", "المفتاح"])
+        ok_code = Q.type_index(0, code)
+        ok_key = Q.type_index(1, key)
+        Q.log(f"[join] code typed={ok_code} key typed={ok_key}")
+        Q.tap("اربط")
+    else:
+        Q.log("[join] could not parse the invitation; falling back to the paste field")
+        Q.type_index(0, invite)
+        Q.tap("كمّل")
     time.sleep(28)  # the claim call has a 15s timeout; give it room before judging
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
 
