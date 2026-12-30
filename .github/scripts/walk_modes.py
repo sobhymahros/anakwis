@@ -218,6 +218,16 @@ def walk_pdf():
         if "معرفناش" in t or "اختار واتساب" in t:
             Q.log(f"[report] note: {t}")
     Q.mark("r3b-share-sheet")
+    # Android's print preview renders the actual PDF, so its pages are proof of
+    # what the file contains even when the saved copy cannot be read back
+    if any("Print" in t for t in Q.screen_texts()):
+        Q.tap("Print", exact=True, scroll=False)
+        time.sleep(10)
+        Q.mark("r3c-print-preview")
+        Q.shot("r3d-print-page")
+        Q.back()
+        time.sleep(2)
+        Q.dismiss_dialogs(rounds=2)
     Q.dismiss_dialogs(rounds=2)
     Q.back()
     time.sleep(1.5)
