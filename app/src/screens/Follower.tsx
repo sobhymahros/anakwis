@@ -1,184 +1,201 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { C, FONT, shadow } from '../theme';
 import { Icon } from '../icons';
-import { C, FONT, T } from '../theme';
-import { Screen, StatusBarRow, DetailHeader, Card, Chip, Hint } from '../components/ui';
-import { daysLeft, isRunningOut, pillsLabel, daysLabel, interactionCards, CHOICE_LABEL, type Med, type Choice, type Reading } from '../data/sample';
-import type { EmergencyEvent } from '../store';
+import { Screen, DetailHeader, Card, Chip, Hint } from '../components/ui';
+import { ReadingTiles } from '../components/ReadingTiles';
+import { pullSnapshot, type SharedSnapshot } from '../cloud';
+import { decryptSnapshot } from '../crypto';
 import { clockLabel, dateLabel } from '../dates';
+import { timeLabel } from '../alarm-time';
+import { daysLeft, isRunningOut, pillsLabel, type Reading } from '../data/sample';
+import type { Link } from '../store';
 
 /**
- * The follower view. Everything on it comes from the data saved on this phone:
- * the patient's name as the follower typed it, the last check-in, the medicines,
- * the readings and the emergency events. With nothing recorded it says so, calmly.
+ * The follower's phone: what the patient's phone pushed, decrypted here with the
+ * key from the invite. Nothing is inferred, and if the pull fails the screen
+ * says so instead of showing stale data as if it were current.
  */
-export function Follower({
+export function FollowerView({
+  link,
   onBack,
-  patientName = '',
-  relation,
-  meds = [],
-  choices = {},
-  readings = [],
-  events = [],
-  checkState,
-  lastCheckAt,
+  onUnlink,
 }: {
-  onBack?: () => void;
-  patientName?: string;
-  relation?: string;
-  meds?: Med[];
-  choices?: Record<string, Choice>;
-  readings?: Reading[];
-  events?: EmergencyEvent[];
-  checkState?: 'ok' | 'tired';
-  lastCheckAt?: string;
+  link: Link;
+  onBack: () => void;
+  onUnlink: () => void;
 }) {
-  const name = patientName.trim();
-  const who = name || 'المريض';
-  const low = meds.filter(isRunningOut);
-  const warns = interactionCards(meds).map((c) => ({ med: meds.find((m) => m.id === c.medId) as Med, other: c.other }));
-  const recent = [...events].slice(-4).reverse();
-  const nothing = !lastCheckAt && meds.length === 0 && readings.length === 0 && events.length === 0;
+  const [state, setState] = useState<SharedSnapshot | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [muted, setMuted] = useState<string[]>([]);
 
-  const eventText = (e: EmergencyEvent) => (e.kind === 'sos' ? 'ضغط «الحقوني»' : 'قال إنه تعبان');
-  const eventTime = (iso: string) => {
-    const d = new Date(iso);
-    return `${dateLabel(d)} · ${clockLabel(d)}`;
-  };
+  const pull = useCallback(async () => {
+    setError('');
+    try {
+      const res = await pullSnapshot(link.patientId, link.token);
+      const clear = decryptSnapshot<SharedSnapshot>(link.key, link.patientId, res.blob);
+      if (!clear) {
+        setError('الرسالة وصلت بس مش قادرين نقراها. المفتاح مش مطابق، اطلب لينك جديد من المريض.');
+      } else {
+        setState(clear);
+        setUpdatedAt(res.updatedAt);
+      }
+    } catch (e: any) {
+      const msg = String(e?.message || '');
+      setError(
+        msg.includes('unauthorized')
+          ? 'المريض شالك أو اللينك اتغير. مش هتشوف بياناته تاني لحد ما يبعتلك دعوة جديدة.'
+          : 'مش قادرين نوصل للسيرفر دلوقتي. جرّب تاني.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [link.patientId, link.token, link.key]);
+
+  useEffect(() => {
+    pull();
+    const timer = setInterval(pull, 60_000);
+    return () => clearInterval(timer);
+  }, [pull]);
+
+  const readings: Reading[] = (state?.readings as Reading[]) || [];
 
   return (
-    <Screen>
-      <StatusBarRow />
-      <DetailHeader title={who} sub={relation ? relation : 'متابعة'} onBack={onBack} />
-
-      {nothing ? (
-        <Card style={{ marginTop: 10, paddingHorizontal: 18, paddingVertical: 20, alignItems: 'center' }}>
-          <View style={s.emptyIcon}>
-            <Icon name="users" size={26} color={C.green} sw={2.1} />
-          </View>
-          <Text style={s.emptyTitle}>لسه مفيش حاجة من {who}</Text>
-          <Text style={s.emptyBody}>
-            أول ما يسجّل «أنا كويس»، أو يضيف دوا، أو يحصل أي حدث، هتلاقيه هنا. مفيش تنبيه ولا استنتاج من غير بيانات.
-          </Text>
-        </Card>
-      ) : (
-        <>
-          <Card style={{ marginTop: 10, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 8 }}>
-            <Text style={s.cardTitle}>آخر حاجة</Text>
-            {lastCheckAt ? (
-              <View style={s.row}>
-                <View style={[s.rowIcon, { backgroundColor: checkState === 'tired' ? C.amberBg : C.greenTint }]}>
-                  <Icon name={checkState === 'tired' ? 'alert' : 'check'} size={14} color={checkState === 'tired' ? C.amber : C.green} sw={2.6} />
-                </View>
-                <View style={{ flexShrink: 1 }}>
-                  <Text style={s.rowTitle}>{checkState === 'tired' ? 'قال إنه تعبان' : 'قال «أنا كويس»'}</Text>
-                  <Text style={s.rowSub}>{eventTime(lastCheckAt)}</Text>
-                </View>
-              </View>
-            ) : null}
-            {recent.map((e) => (
-              <View key={e.id} style={s.row}>
-                <View style={[s.rowIcon, { backgroundColor: e.kind === 'sos' ? '#FBE3DA' : C.amberBg }]}>
-                  <Icon name={e.kind === 'sos' ? 'siren' : 'alert'} size={14} color={e.kind === 'sos' ? C.alarm : C.amber} sw={2.3} />
-                </View>
-                <View style={{ flexShrink: 1 }}>
-                  <Text style={s.rowTitle}>{eventText(e)}</Text>
-                  <Text style={s.rowSub}>{eventTime(e.at)}</Text>
-                </View>
-                <View style={{ marginRight: 'auto' }}>
-                  <Chip label={e.calledAt ? 'اتصل بحد' : 'ما اتصلش'} kind={e.calledAt ? 'g' : 'n'} />
-                </View>
-              </View>
-            ))}
-            {!lastCheckAt && recent.length === 0 ? <Text style={s.none}>مفيش تسجيل لسه.</Text> : null}
+    <Screen scroll={false}>
+      <DetailHeader title={state?.patientName || link.patientName || 'المريض'} sub="متابعة" onBack={onBack} />
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={pull} tintColor={C.green} />}
+      >
+        {!!error ? (
+          <Card style={{ marginTop: 10, padding: 16, backgroundColor: '#FDECE9', borderColor: '#F3C9C1' }}>
+            <Text style={s.errTitle}>مش بنشوف بيانات دلوقتي</Text>
+            <Text style={s.errBody}>{error}</Text>
+            <Pressable onPress={pull} style={s.retry}>
+              <Text style={s.retryText}>جرّب تاني</Text>
+            </Pressable>
           </Card>
+        ) : null}
 
-          <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 13, paddingBottom: 8 }}>
-            <Text style={s.cardTitle}>الأدوية</Text>
-            {meds.length === 0 ? (
-              <Text style={s.none}>مفيش أدوية مسجلة.</Text>
-            ) : (
-              meds.map((m) => (
-                <View key={m.id} style={s.row}>
-                  <View style={[s.rowIcon, { backgroundColor: m.taken ? C.greenTint : C.redTint }]}>
-                    <Icon name="pill" size={14} color={m.taken ? C.green : C.red} sw={2.3} />
-                  </View>
-                  <View style={{ flexShrink: 1 }}>
-                    <Text style={s.rowTitle}>{m.name}</Text>
-                    <Text style={s.rowSub}>فاضل {pillsLabel(m.remaining)} · {daysLabel(daysLeft(m))}</Text>
-                  </View>
-                  <View style={{ marginRight: 'auto' }}>
-                    <Chip label={m.taken ? 'اتاخد' : 'مستني'} kind={m.taken ? 'g' : 'r'} />
-                  </View>
-                </View>
-              ))
-            )}
+        {!state && !error ? (
+          <Card style={{ marginTop: 10, padding: 18 }}>
+            <Text style={s.loading}>بنجيب آخر حاجة…</Text>
           </Card>
+        ) : null}
 
-          {warns.length > 0 ? (
-            <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 }}>
-              <Text style={s.cardTitle}>تحذير تعارض أدوية</Text>
-              {warns.map(({ med, other }) => (
-                <View key={med.id} style={s.warnRow}>
-                  <Text style={s.warnName}>{med.name}</Text>
-                  <Text style={s.warnOther}>مع {other}</Text>
-                  <Text style={s.warnChoice}>
-                    {choices[med.id] ? `المريض اختار: ${CHOICE_LABEL[choices[med.id]]}` : 'لسه ما اختارش'}
+        {state ? (
+          <>
+            <Card style={{ marginTop: 10, padding: 16 }}>
+              <View style={s.headRow}>
+                <View>
+                  <Text style={s.k}>آخر حاجة</Text>
+                  <Text style={s.v}>
+                    {state.lastCheckAt
+                      ? `${state.checkState === 'tired' ? 'قال إنه تعبان' : 'قال «أنا كويس»'} · ${clockLabel(new Date(state.lastCheckAt))}`
+                      : 'لسه مفيش'}
                   </Text>
                 </View>
-              ))}
+                <Chip label={updatedAt ? `اتحدّث ${clockLabel(new Date(updatedAt))}` : '—'} kind="g" />
+              </View>
             </Card>
-          ) : null}
 
-          {low.length > 0 ? (
-            <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 }}>
-              <Text style={s.cardTitle}>الدوا قرب يخلص</Text>
-              {low.map((m) => (
-                <View key={m.id} style={s.lowRow}>
-                  <Text style={s.lowName}>{m.name}</Text>
-                  <Text style={s.lowMeta}>فاضل {pillsLabel(m.remaining)} · {daysLabel(daysLeft(m))}</Text>
-                </View>
-              ))}
+            <View style={{ marginTop: 10 }}>
+              <ReadingTiles
+                readings={readings}
+                muted={muted}
+                onOpen={() => {}}
+                onStop={(kind) => setMuted((m) => (m.includes(kind) ? m : [...m, kind]))}
+              />
+            </View>
+
+            <Card style={{ marginTop: 10, padding: 16 }}>
+              <Text style={s.cardTitle}>الأدوية</Text>
+              {(state.meds || []).length === 0 ? (
+                <Text style={s.none}>مفيش أدوية مسجلة.</Text>
+              ) : (
+                state.meds.map((m) => (
+                  <View key={m.id} style={s.row}>
+                    <View style={{ flexShrink: 1, flex: 1 }}>
+                      <Text style={s.rowTitle}>{m.name}</Text>
+                      <Text style={s.rowSub}>
+                        {(m.times || []).map(timeLabel).join(' · ') || m.when} · فاضل {pillsLabel(m.remaining)} · {daysLeft(m)} يوم
+                      </Text>
+                    </View>
+                    <Chip label={m.taken ? 'اتاخد' : 'مستني'} kind={m.taken ? 'g' : 'r'} />
+                  </View>
+                ))
+              )}
             </Card>
-          ) : null}
 
-          {readings.length > 0 ? (
-            <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 }}>
-              <Text style={s.cardTitle}>القراءات</Text>
-              {readings.map((r) => (
-                <View key={r.label} style={s.lowRow}>
-                  <Text style={s.lowName}>{r.label}</Text>
-                  <Text style={s.lowMeta}>{r.value}{r.unit ? ` ${r.unit}` : ''} · {r.at}</Text>
-                </View>
-              ))}
+            <Card style={{ marginTop: 10, padding: 16 }}>
+              <Text style={s.cardTitle}>الأشعة والتحاليل</Text>
+              {(state.scans || []).length === 0 ? (
+                <Text style={s.none}>مفيش حاجة مرفوعة.</Text>
+              ) : (
+                state.scans!.slice(-5).reverse().map((sc) => (
+                  <View key={sc.id} style={s.row}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.rowTitle}>{sc.type || (sc.kind === 'scan' ? 'أشعة' : 'تحليل')}</Text>
+                      <Text style={s.rowSub}>{sc.text || '—'}</Text>
+                    </View>
+                    <Text style={s.time}>{dateLabel(new Date(sc.at))}</Text>
+                  </View>
+                ))
+              )}
             </Card>
-          ) : null}
-        </>
-      )}
 
-      <View style={{ flex: 1 }} />
-      <Hint>
-        مفيش سيرفر لسه: اللي بتشوفه هنا هو اللي اتسجل على الجهاز ده. التطبيق ما بيستنتجش حاجة من نفسه.
-      </Hint>
+            <Card style={{ marginTop: 10, padding: 16 }}>
+              <Text style={s.cardTitle}>أحداث الطوارئ</Text>
+              {(state.events || []).length === 0 ? (
+                <Text style={s.none}>مفيش أحداث.</Text>
+              ) : (
+                state.events!.slice(-5).reverse().map((e) => (
+                  <View key={e.id} style={s.row}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.rowTitle, e.kind === 'sos' && { color: '#B3261E' }]}>
+                        {e.kind === 'sos' ? 'ضغط «الحقوني»' : 'قال إنه تعبان'}
+                      </Text>
+                      <Text style={s.rowSub}>
+                        {dateLabel(new Date(e.at))} · {clockLabel(new Date(e.at))}
+                      </Text>
+                    </View>
+                    <Chip label={e.calledAt ? 'اتصل بحد' : 'ما اتصلش'} kind={e.calledAt ? 'g' : 'n'} />
+                  </View>
+                ))
+              )}
+            </Card>
+          </>
+        ) : null}
+
+        <Pressable onPress={onUnlink} style={s.unlink}>
+          <Text style={s.unlinkText}>افصل الربط عن المريض</Text>
+        </Pressable>
+        <Hint style={{ marginTop: 8, paddingHorizontal: 16 }}>
+          الشاشة دي بتتحدّث كل دقيقة وهي مفتوحة. لو قفلتها مش هيوصلك تنبيه غير لما تفتحها تاني.
+        </Hint>
+      </ScrollView>
     </Screen>
   );
 }
 
 const s = StyleSheet.create({
-  emptyIcon: { width: 56, height: 56, borderRadius: 18, backgroundColor: C.greenTint, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontFamily: FONT, fontSize: 19, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 12 },
-  emptyBody: { fontFamily: FONT, fontSize: 13.5, fontWeight: '700', color: C.sub, textAlign: 'center', lineHeight: 22, marginTop: 8 },
-  cardTitle: { fontSize: T.followerName, fontWeight: '800', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 11, borderTopWidth: 1, borderTopColor: C.divider, paddingVertical: 9, marginTop: 2 },
-  rowIcon: { width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { fontSize: 14.5, fontWeight: '700', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  rowSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, fontFamily: FONT, marginTop: 1, textAlign: 'right' },
-  none: { fontFamily: FONT, fontSize: 13.5, fontWeight: '700', color: C.sub, textAlign: 'right', paddingVertical: 10 },
-  warnRow: { borderTopWidth: 1, borderTopColor: '#F0DFB8', paddingTop: 8, marginTop: 8 },
-  warnName: { fontSize: 15, fontWeight: '800', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  warnOther: { fontSize: 13, fontWeight: '700', color: C.amber, fontFamily: FONT, marginTop: 2, textAlign: 'right' },
-  warnChoice: { fontSize: 12.5, fontWeight: '800', color: C.green, fontFamily: FONT, marginTop: 4, textAlign: 'right' },
-  lowRow: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: C.divider, paddingVertical: 8, marginTop: 6 },
-  lowName: { fontSize: 15, fontWeight: '700', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  lowMeta: { fontSize: 13, fontWeight: '800', color: C.amber, fontFamily: FONT, textAlign: 'left' },
+  headRow: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' },
+  k: { fontFamily: FONT, fontSize: 13, color: C.sub, textAlign: 'right', fontWeight: '700' },
+  v: { fontFamily: FONT, fontSize: 16, color: C.text, textAlign: 'right', fontWeight: '800', marginTop: 2 },
+  cardTitle: { fontFamily: FONT, fontSize: 16, fontWeight: '800', color: C.text, textAlign: 'right', marginBottom: 8 },
+  row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.divider },
+  rowTitle: { fontFamily: FONT, fontSize: 15, fontWeight: '800', color: C.text, textAlign: 'right' },
+  rowSub: { fontFamily: FONT, fontSize: 12.5, color: C.sub, textAlign: 'right', marginTop: 2 },
+  time: { fontFamily: FONT, fontSize: 12, color: C.sub },
+  none: { fontFamily: FONT, fontSize: 13.5, color: C.sub, textAlign: 'right' },
+  loading: { fontFamily: FONT, fontSize: 15, color: C.sub, textAlign: 'center' },
+  errTitle: { fontFamily: FONT, fontSize: 16, fontWeight: '800', color: '#B3261E', textAlign: 'right' },
+  errBody: { fontFamily: FONT, fontSize: 14, color: '#B3261E', textAlign: 'right', marginTop: 6, lineHeight: 22 },
+  retry: { marginTop: 10, height: 44, borderRadius: 12, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  retryText: { fontFamily: FONT, fontSize: 14.5, fontWeight: '800', color: '#B3261E' },
+  unlink: { marginTop: 18, alignItems: 'center', paddingVertical: 10 },
+  unlinkText: { fontFamily: FONT, fontSize: 14, fontWeight: '700', color: C.sub, textDecorationLine: 'underline' },
 });

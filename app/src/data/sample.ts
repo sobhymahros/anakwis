@@ -22,12 +22,16 @@ export type Med = {
 };
 
 export type Reading = {
+  /** stable id, so two readings of the same kind never overwrite each other in a list */
+  id: string;
+  /** which of the four home tiles this belongs to */
+  kind: 'pressure' | 'sugar' | 'pulse' | 'oxygen';
   label: string;
   value: string;
   unit?: string;
   at: string;
-  icon: 'heart' | 'drop' | 'pulse';
-  color: string;
+  /** a photo of the measuring device, if the person took one */
+  photo?: string;
 };
 
 /**

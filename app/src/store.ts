@@ -2,13 +2,29 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Choice, Med, Reading } from './data/sample';
 
 /** One saved blob holds everything that must survive closing the app. */
-const KEY = 'anakois:state:v1';
+const KEY = 'anakois:state:v2';
+const LEGACY_KEY = 'anakois:state:v1';
 const PENDING_ACTION_KEY = 'anakois:pending-alarm-action:v1';
 
 export type Role = 'patient' | 'follower';
 
 /** Who the patient calls when they press «الحقوني» or say they feel unwell. */
 export type EmergencyContact = { name: string; phone: string };
+
+/** One person the patient invited to follow him. */
+export type Follower = {
+  id: string;
+  name: string;
+  phone: string;
+  /** the single-use code this person was given */
+  code?: string;
+  /** the read token the server issued for them, so it can be revoked */
+  token?: string;
+  invitedAt?: string;
+  /** the key their link carries; after a key rotation it is stale and needs resending */
+  keyAtInvite?: string;
+  needsNewLink?: boolean;
+};
 
 /** One thing that happened, so the report can show it. */
 export type EmergencyEvent = { id: string; kind: 'sos' | 'unwell'; at: string; calledAt?: string };
@@ -19,32 +35,62 @@ export type Checkins = { enabled: boolean; times: string[]; quietStart: string; 
 /** One food or drink entry the patient typed. Nothing is inferred from it. */
 export type FoodEntry = { id: string; kind: 'food' | 'drink'; text: string; at: string };
 
+/** A scan or a lab test: a photo, the type, and what the paper says. */
+export type ScanEntry = {
+  id: string;
+  kind: 'scan' | 'test';
+  type: string;
+  text: string;
+  photo?: string;
+  at: string;
+};
+
+/** The patient's own details, all optional, all typed by him. */
+export type Profile = {
+  phone?: string;
+  age?: string;
+  diseases?: string;
+  operations?: string;
+  notes?: string;
+};
+
+/** The patient's pairing identity, created once and kept on this phone. */
+export type CloudIdentity = { patientId: string; secret: string; salt: string; snapshotKey: string };
+
+/** The follower's link to one patient. */
+export type Link = { patientId: string; token: string; key: string; patientName?: string };
+
 export type PendingAlarmAction = { medId: string; action: 'taken' | 'skip' | 'snooze'; test: boolean; at: string };
 
 export type SavedState = {
-  /** which side of the app the person chose on the first screen */
   role?: Role;
-  /** the patient's name, only if the user typed it; the report never invents one */
   patientName?: string;
-  /** how the follower is related to the patient, if they picked one */
   relation?: string;
-  /** the emergency contact the user typed, stored on the phone only */
   emergency?: EmergencyContact;
-  /** «الحقوني» and «أنا تعبان» presses, newest last */
+  profile: Profile;
+  /** people the patient invited, up to seven */
+  followers: Follower[];
+  /** this phone's patient identity, once registered */
+  cloud?: CloudIdentity;
+  /** the follower side: the patient this phone follows */
+  link?: Link;
   events: EmergencyEvent[];
   meds: Med[];
   choices: Record<string, Choice>;
   readings: Reading[];
-  /** food and drink entries the patient typed, newest last */
   food: FoodEntry[];
-  /** when the app should ask «إنت كويس؟» and when it must stay quiet */
+  scans: ScanEntry[];
   checkins: Checkins;
-  /** how long to leave between food and a dose, in minutes */
+  /** reminder times for food and for water, kept apart from the medicine times */
+  foodTimes: string[];
+  drinkTimes: string[];
   gapMinutes: number;
-  /** the patient's last «أنا كويس» / «أنا تعبان», kept across restarts */
   checkState?: 'ok' | 'tired';
   lastCheckAt?: string;
-  /** day the current taken flags belong to, so a new day starts clean */
+  /** a scheduled check-in is waiting for «أنا كويس» / «أنا تعبان» */
+  checkinDueAt?: string;
+  /** reading kinds whose blink the user has silenced */
+  alertsMuted: string[];
   lastTakenDay?: string;
   savedAt: string;
 };
@@ -52,13 +98,19 @@ export type SavedState = {
 /** A brand new install: nothing entered, nothing invented. */
 export function defaultState(): SavedState {
   return {
+    profile: {},
+    followers: [],
     meds: [],
     choices: {},
     readings: [],
     food: [],
+    scans: [],
     checkins: { enabled: true, times: ['10:00', '18:00'], quietStart: '22:00', quietEnd: '07:00' },
+    foodTimes: ['08:00', '13:00', '19:00'],
+    drinkTimes: ['09:00', '12:00', '15:00', '18:00', '21:00'],
     gapMinutes: 30,
     events: [],
+    alertsMuted: [],
     lastTakenDay: new Date().toDateString(),
     savedAt: new Date().toISOString(),
   };
@@ -72,46 +124,97 @@ function isReading(v: any): v is Reading {
   return v && typeof v.label === 'string' && typeof v.value === 'string';
 }
 
+function str(v: any, fallback?: string): string | undefined {
+  return typeof v === 'string' ? v : fallback;
+}
+
+function times(v: any, fallback: string[], max = 12): string[] {
+  if (!Array.isArray(v)) return fallback;
+  const out = v.filter((t) => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t)).slice(0, max);
+  return out.length ? out : fallback;
+}
+
+function normalise(parsed: Partial<SavedState>, base: SavedState): SavedState {
+  const profile = (parsed.profile || {}) as Profile;
+  const cloud = parsed.cloud as CloudIdentity | undefined;
+  const link = parsed.link as Link | undefined;
+  return {
+    role: parsed.role === 'patient' || parsed.role === 'follower' ? parsed.role : undefined,
+    patientName: str(parsed.patientName),
+    relation: str(parsed.relation),
+    emergency:
+      parsed.emergency && typeof parsed.emergency.name === 'string' && typeof parsed.emergency.phone === 'string'
+        ? { name: parsed.emergency.name, phone: parsed.emergency.phone }
+        : undefined,
+    profile: {
+      phone: str(profile.phone),
+      age: str(profile.age),
+      diseases: str(profile.diseases),
+      operations: str(profile.operations),
+      notes: str(profile.notes),
+    },
+    followers: Array.isArray(parsed.followers)
+      ? (parsed.followers as Follower[])
+          .filter((f) => f && typeof f.name === 'string' && typeof f.phone === 'string')
+          .slice(0, 7)
+          .map((f) => ({
+            id: str(f.id) || `f-${Math.random().toString(36).slice(2, 8)}`,
+            name: f.name,
+            phone: f.phone,
+            code: str(f.code),
+            token: str(f.token),
+            invitedAt: str(f.invitedAt),
+            keyAtInvite: str(f.keyAtInvite),
+            needsNewLink: f.needsNewLink === true,
+          }))
+      : [],
+    cloud:
+      cloud && typeof cloud.patientId === 'string' && typeof cloud.secret === 'string' && typeof cloud.snapshotKey === 'string'
+        ? { patientId: cloud.patientId, secret: cloud.secret, salt: str(cloud.salt) || '', snapshotKey: cloud.snapshotKey }
+        : undefined,
+    link:
+      link && typeof link.patientId === 'string' && typeof link.token === 'string' && typeof link.key === 'string'
+        ? { patientId: link.patientId, token: link.token, key: link.key, patientName: str(link.patientName) }
+        : undefined,
+    events: Array.isArray(parsed.events) ? (parsed.events as EmergencyEvent[]).slice(-100) : [],
+    meds: Array.isArray(parsed.meds) && parsed.meds.every(isMed) ? (parsed.meds as Med[]) : [],
+    choices: parsed.choices && typeof parsed.choices === 'object' ? (parsed.choices as Record<string, Choice>) : {},
+    readings: Array.isArray(parsed.readings) ? (parsed.readings as Reading[]).filter(isReading).slice(-200) : [],
+    food: Array.isArray(parsed.food)
+      ? (parsed.food as FoodEntry[]).filter((f) => f && typeof f.at === 'string').slice(-100)
+      : [],
+    scans: Array.isArray(parsed.scans)
+      ? (parsed.scans as ScanEntry[]).filter((s) => s && typeof s.id === 'string').slice(-50)
+      : [],
+    checkins:
+      parsed.checkins && Array.isArray((parsed.checkins as Checkins).times)
+        ? {
+            enabled: (parsed.checkins as Checkins).enabled !== false,
+            times: times((parsed.checkins as Checkins).times, base.checkins.times, 6),
+            quietStart: str((parsed.checkins as Checkins).quietStart, '22:00')!,
+            quietEnd: str((parsed.checkins as Checkins).quietEnd, '07:00')!,
+          }
+        : base.checkins,
+    foodTimes: times(parsed.foodTimes, base.foodTimes, 6),
+    drinkTimes: times(parsed.drinkTimes, base.drinkTimes, 8),
+    gapMinutes: typeof parsed.gapMinutes === 'number' ? Math.max(0, Math.min(180, parsed.gapMinutes)) : base.gapMinutes,
+    checkState: parsed.checkState === 'ok' || parsed.checkState === 'tired' ? parsed.checkState : undefined,
+    lastCheckAt: str(parsed.lastCheckAt),
+    checkinDueAt: str(parsed.checkinDueAt),
+    alertsMuted: Array.isArray(parsed.alertsMuted) ? parsed.alertsMuted.filter((k) => typeof k === 'string') : [],
+    lastTakenDay: str(parsed.lastTakenDay),
+    savedAt: str(parsed.savedAt, base.savedAt)!,
+  };
+}
+
 /** Never returns half a state: anything missing falls back to an empty list, never to demo data. */
 export async function loadState(): Promise<SavedState> {
   const base = defaultState();
   try {
-    const raw = await AsyncStorage.getItem(KEY);
+    let raw = await AsyncStorage.getItem(KEY);
+    if (!raw) raw = await AsyncStorage.getItem(LEGACY_KEY); // one-time carry over from the older shape
     if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<SavedState>;
-    const meds = Array.isArray(parsed.meds) && parsed.meds.every(isMed) ? (parsed.meds as Med[]) : [];
-    const readings = Array.isArray(parsed.readings) ? (parsed.readings as Reading[]).filter(isReading) : [];
-    const choices = parsed.choices && typeof parsed.choices === 'object' ? (parsed.choices as Record<string, Choice>) : {};
-    return {
-      role: parsed.role === 'patient' || parsed.role === 'follower' ? parsed.role : undefined,
-      patientName: typeof parsed.patientName === 'string' ? parsed.patientName : undefined,
-      relation: typeof parsed.relation === 'string' ? parsed.relation : undefined,
-      emergency:
-        parsed.emergency && typeof parsed.emergency.name === 'string' && typeof parsed.emergency.phone === 'string'
-          ? { name: parsed.emergency.name, phone: parsed.emergency.phone }
-          : undefined,
-      events: Array.isArray(parsed.events) ? (parsed.events as EmergencyEvent[]).slice(-100) : [],
-      meds,
-      choices,
-      readings,
-      food: Array.isArray(parsed.food)
-        ? (parsed.food as FoodEntry[]).filter((f) => f && typeof f.at === 'string').slice(-100)
-        : [],
-      checkins:
-        parsed.checkins && Array.isArray((parsed.checkins as Checkins).times)
-          ? {
-              enabled: (parsed.checkins as Checkins).enabled !== false,
-              times: ((parsed.checkins as Checkins).times || []).filter((t) => typeof t === 'string').slice(0, 6),
-              quietStart: typeof (parsed.checkins as Checkins).quietStart === 'string' ? (parsed.checkins as Checkins).quietStart : '22:00',
-              quietEnd: typeof (parsed.checkins as Checkins).quietEnd === 'string' ? (parsed.checkins as Checkins).quietEnd : '07:00',
-            }
-          : base.checkins,
-      gapMinutes: typeof parsed.gapMinutes === 'number' ? Math.max(0, Math.min(180, parsed.gapMinutes)) : base.gapMinutes,
-      checkState: parsed.checkState === 'ok' || parsed.checkState === 'tired' ? parsed.checkState : undefined,
-      lastCheckAt: typeof parsed.lastCheckAt === 'string' ? parsed.lastCheckAt : undefined,
-      lastTakenDay: typeof parsed.lastTakenDay === 'string' ? parsed.lastTakenDay : undefined,
-      savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : base.savedAt,
-    };
+    return normalise(JSON.parse(raw) as Partial<SavedState>, base);
   } catch {
     return base;
   }

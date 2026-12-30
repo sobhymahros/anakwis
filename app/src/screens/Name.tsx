@@ -21,17 +21,20 @@ export function NameScreen({
   role: 'patient' | 'follower';
   initialName?: string;
   initialRelation?: string;
-  onSave: (name: string, relation?: string) => void;
+  initialPhone?: string;
+  onSave: (name: string, relation?: string, phone?: string) => void;
   onBack: () => void;
 }) {
   const [name, setName] = useState(initialName ?? '');
   const [relation, setRelation] = useState(initialRelation ?? '');
+  const [phone, setPhone] = useState(initialPhone ?? '');
   const [error, setError] = useState('');
 
   const save = () => {
     const clean = name.trim();
     if (clean.length < 2) return setError(role === 'patient' ? 'اكتب اسمك' : 'اكتب اسم اللي بتتابعه');
-    onSave(clean, relation || undefined);
+    if (role === 'patient' && phone.replace(/\D/g, '').length < 10) return setError('اكتب رقم موبايلك، هو اللي بيوصّل المتابعين بيك');
+    onSave(clean, relation || undefined, phone.replace(/[^\d+]/g, '') || undefined);
   };
 
   return (
@@ -67,6 +70,25 @@ export function NameScreen({
             placeholderTextColor={C.sub}
             textAlign="right"
           />
+
+          {role === 'patient' ? (
+            <>
+              <Text style={s.label}>رقم موبايلك</Text>
+              <TextInput
+                style={s.input}
+                value={phone}
+                onChangeText={(v) => {
+                  setPhone(v);
+                  setError('');
+                }}
+                placeholder="01xxxxxxxxx"
+                placeholderTextColor={C.sub}
+                keyboardType="phone-pad"
+                textAlign="right"
+              />
+              <Text style={s.note}>الرقم ده هو اللي بيوصل المتابعين بيك. مش بيتبعت لحد لوحده.</Text>
+            </>
+          ) : null}
 
           {role === 'follower' ? (
             <>
@@ -126,6 +148,7 @@ const s = StyleSheet.create({
   chipText: { fontFamily: FONT, fontSize: 14.5, color: C.onLight },
   chipTextOn: { color: C.green, fontWeight: '800' },
   error: { fontFamily: FONT, fontSize: 14, color: C.red, textAlign: 'right', marginTop: 14 },
+  note: { fontFamily: FONT, fontSize: 12.5, color: C.sub, textAlign: 'right', marginTop: 6 },
   cta: { marginTop: 24, height: 64, borderRadius: 18, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
   ctaText: { fontFamily: FONT, fontSize: 22, fontWeight: '800', color: '#fff' },
 });

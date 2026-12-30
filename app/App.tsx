@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Platform, StyleSheet, BackHandler, Modal, Text, Pressable, AppState } from 'react-native';
+import { View, Platform, StyleSheet, BackHandler, Text, AppState } from 'react-native';
 import { useAppFonts } from './src/fonts';
 import { C, FONT } from './src/theme';
 import { Welcome } from './src/screens/Welcome';
-import { PatientHome } from './src/screens/PatientHome';
-import { Follower } from './src/screens/Follower';
+import { PatientHome, type ReportScope } from './src/screens/PatientHome';
+import { FollowerView } from './src/screens/Follower';
 import { Report } from './src/screens/Report';
 import { MedAlarm } from './src/screens/MedAlarm';
 import { AlarmSetup } from './src/components/AlarmSetup';
@@ -12,16 +12,24 @@ import { AddMed } from './src/screens/AddMed';
 import { Emergency } from './src/screens/Emergency';
 import { NameScreen } from './src/screens/Name';
 import { Sos } from './src/screens/Sos';
-import { ReadingSheet, FoodSheet, CheckinSheet } from './src/components/EntrySheets';
-import { Guard, installGlobalErrorLog, noteBoot, readLastError } from './src/components/Guard';
-import type { Med, Choice } from './src/data/sample';
+import { Followers } from './src/screens/Followers';
+import { Scans } from './src/screens/Scans';
+import { Join } from './src/screens/Join';
+import { Profile } from './src/screens/Profile';
+import { ReadingSheet, FoodSheet, CheckinSheet, ReminderTimesSheet } from './src/components/EntrySheets';
+import { Guard, installGlobalErrorLog, noteBoot } from './src/components/Guard';
+import { READING_DEFS, parseReading, type ReadingKind } from './src/data/readings';
+import type { Med, Choice, Reading } from './src/data/sample';
 import {
   consumePendingAlarmActions,
   loadState,
   saveState,
   type EmergencyContact,
+  type Follower,
+  type Profile as ProfileType,
   type Role,
   type SavedState,
+  type ScanEntry,
 } from './src/store';
 import {
   cancelMedTriggers,
@@ -30,21 +38,26 @@ import {
   listen,
   prepare,
   registerBackgroundHandler,
+  scheduleCheckins,
+  scheduleDrink,
+  scheduleFood,
   scheduleMeds,
   snoozeAlarm,
   startSiren,
   status,
   stopSiren,
   testAlarm,
-  scheduleCheckins,
 } from './src/alarm';
+import { claimInvite, createInvite, pushSnapshot, registerPatient, revokeToken, sharedFrom } from './src/cloud';
+import { encryptSnapshot, newSnapshotKey } from './src/crypto';
 
 installGlobalErrorLog();
 noteBoot('module-loaded');
-// 1.4.4 bisect: the background handler is off together with the rest of Notifee.
-noteBoot('notifee-disabled');
 
-/** Used only to show or ring a test alarm when the list is still empty. Never saved. */
+type ScreenName =
+  | 'welcome' | 'name' | 'emergency' | 'home' | 'homeMin' | 'addMed' | 'report'
+  | 'sos' | 'unwell' | 'alarm' | 'followers' | 'scans' | 'profile' | 'join' | 'following';
+
 const TEST_MED: Med = {
   id: 'test-med',
   name: 'منبّه تجريبي',
@@ -55,58 +68,46 @@ const TEST_MED: Med = {
   perDay: 1,
 };
 
-type ScreenName = 'welcome' | 'home' | 'homeMin' | 'follower' | 'report' | 'alarm' | 'addMed' | 'emergency' | 'sos' | 'unwell' | 'name';
-
-/** Web preview can open any screen directly: ?screen=welcome|home|min|follower|report|alarm|setup */
 function queryScreen(): ScreenName | null {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
   const q = new URLSearchParams(window.location.search).get('screen');
-  if (q === 'min') return 'homeMin';
-  const known: ScreenName[] = ['welcome', 'home', 'follower', 'report', 'alarm', 'homeMin'];
-  if (q && (known as string[]).includes(q)) return q as ScreenName;
-  return null;
+  const known: ScreenName[] = ['welcome', 'home', 'following', 'report', 'followers', 'scans'];
+  return q && (known as string[]).includes(q) ? (q as ScreenName) : null;
 }
 
 function AppInner() {
-  // A font that fails to load must never leave the app on a blank screen: the
-  // hook returns its error, and the app carries on with the system font.
   const [fontsLoaded, fontError] = useAppFonts();
   const [fontGaveUp, setFontGaveUp] = useState(false);
   useEffect(() => {
     if (fontsLoaded || fontError) return;
-    // last resort: a font that never resolves must not hold the app forever
     const t = setTimeout(() => setFontGaveUp(true), 6000);
     return () => clearTimeout(t);
   }, [fontsLoaded, fontError]);
   const ready = fontsLoaded || !!fontError || fontGaveUp;
-  const [screen, setScreen] = useState<ScreenName>(() => queryScreen() ?? 'welcome');
-  /** null until the saved data is read back from the phone */
+
+  const [screen, setScreen] = useState<ScreenName>('welcome');
   const [state, setState] = useState<SavedState | null>(null);
   const [alarmMed, setAlarmMed] = useState<Med | null>(null);
-  /** true when the alarm screen was opened by a test alarm: it must never touch a real pill count */
   const [alarmIsTest, setAlarmIsTest] = useState(false);
-  /** which quick-entry sheet is open: a reading, or food and drink */
-  const [sheet, setSheet] = useState<null | 'reading' | 'food' | 'checkins'>(null);
+  const [readingKind, setReadingKind] = useState<ReadingKind | null>(null);
+  const [foodKind, setFoodKind] = useState<'food' | 'drink' | null>(null);
+  const [timesKind, setTimesKind] = useState<'food' | 'drink' | null>(null);
+  const [sheet, setSheet] = useState<null | 'checkins'>(null);
   const [editMed, setEditMed] = useState<Med | null>(null);
   const [setup, setSetup] = useState(false);
-  /** «الحقوني» or «أنا تعبان» pressed with no emergency number saved */
-  /** where the emergency-number screen came from, so it can go back there */
   const [emergencyFrom, setEmergencyFrom] = useState<'home' | 'sos' | 'unwell' | 'setup'>('home');
-  /** web preview only: ?screen=setup renders the permission sheet for a screenshot */
-  const [webSetup] = useState(
-    () =>
-      Platform.OS === 'web' &&
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('screen') === 'setup',
-  );
+  const [reportScope, setReportScope] = useState<ReportScope>('all');
+  const [busy, setBusy] = useState(false);
   const setupShown = useRef(false);
   const stateRef = useRef<SavedState | null>(null);
   const openAlarmRef = useRef<((id: string | null, a: 'open' | 'taken' | 'skip' | 'snooze', t?: boolean) => void) | null>(null);
+  const lastPush = useRef<string>('');
+
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  // 1. read saved data on start; nothing is shown before it is back, so no reset-looking flash
+  /* ---------------------------------------------------------------- boot */
   useEffect(() => {
     let alive = true;
     loadState().then((s) => {
@@ -117,14 +118,12 @@ function AppInner() {
       setState(next);
       stateRef.current = next;
       setAlarmMed(next.meds.find((m) => !m.taken) ?? next.meds[0] ?? null);
-      // a siren left over from a killed app must not ring forever
       stopSiren();
-      // where to land: the role the person chose last time, unless a web preview asked for a screen
-      if (!queryScreen()) {
-        if (next.role && !next.patientName) setScreen('name');
-        else setScreen(next.role === 'follower' ? 'follower' : next.role === 'patient' ? 'home' : 'welcome');
-      }
-      // the notification that launched the app is only read once the saved data is in place
+      const q = queryScreen();
+      if (q) setScreen(q);
+      else if (next.role === 'follower') setScreen(next.link ? 'following' : 'join');
+      else if (next.role === 'patient') setScreen(next.patientName ? 'home' : 'name');
+      else setScreen('welcome');
       initialAlarm().then((e) => {
         if (e) openAlarmRef.current?.(e.medId, e.action, e.test);
       });
@@ -137,44 +136,80 @@ function AppInner() {
     };
   }, []);
 
-  // 2. every change is written back to the phone
   useEffect(() => {
     if (state) saveState(state);
   }, [state]);
 
-  // 2b. an app left open overnight must not show yesterday's doses as taken
+  /* ------------------------------------------------------- new day reset */
   useEffect(() => {
     const resetIfNewDay = () => {
       setState((prev) => {
         if (!prev) return prev;
         const today = new Date().toDateString();
         if (prev.lastTakenDay === today) return prev;
-        return {
-          ...prev,
-          lastTakenDay: today,
-          meds: prev.meds.map((m) => (m.taken ? { ...m, taken: false } : m)),
-        };
+        return { ...prev, lastTakenDay: today, meds: prev.meds.map((m) => (m.taken ? { ...m, taken: false } : m)) };
       });
     };
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') resetIfNewDay();
+    const sub = AppState.addEventListener('change', (n) => {
+      if (n === 'active') resetIfNewDay();
     });
     return () => sub.remove();
   }, []);
 
-  // 3. the system alarm schedule follows the user's own medicine list.
-  //    Nothing is scheduled for a list that is empty, and nothing at all on the follower side.
+  /* ---------------------------------------------------------- schedules */
   useEffect(() => {
     if (!state) return;
     prepare();
-    if (state.role === 'follower') {
-      scheduleMeds([]);
-      return;
-    }
+    if (state.role === 'follower') return;
     scheduleMeds(state.meds);
-  }, [state?.meds, state?.role]);
+    scheduleCheckins(state.checkins);
+    scheduleFood(state.foodTimes);
+    scheduleDrink(state.drinkTimes);
+  }, [state?.meds, state?.role, state?.checkins, state?.foodTimes, state?.drinkTimes]);
 
-  // 4. the alarm was tapped, or it launched the app from a cold start
+  /* ------------------------------------------------- a check-in came due */
+  useEffect(() => {
+    if (!state || state.role === 'follower' || !state.checkins.enabled) return;
+    const tick = () => {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const due = stateRef.current?.checkins.times.some((t) => {
+        const [h, m] = t.split(':').map(Number);
+        const diff = now.getHours() * 60 + now.getMinutes() - (h * 60 + m);
+        return diff >= 0 && diff < 30;
+      });
+      const answered = stateRef.current?.lastCheckAt && Date.parse(stateRef.current.lastCheckAt) > Date.now() - 30 * 60_000;
+      setState((prev) => {
+        if (!prev) return prev;
+        if (due && !answered && !prev.checkinDueAt) return { ...prev, checkinDueAt: now.toISOString() };
+        return prev;
+      });
+    };
+    const timer = setInterval(tick, 30_000);
+    tick();
+    return () => clearInterval(timer);
+  }, [state?.checkins.enabled, state?.checkins.times]);
+
+  /* -------------------------------------------------------- push to cloud */
+  const pushNow = useCallback(async (s: SavedState) => {
+    if (!s.cloud || s.role !== 'patient') return;
+    try {
+      const blob = encryptSnapshot(s.cloud.snapshotKey, s.cloud.patientId, sharedFrom(s));
+      if (blob === lastPush.current) return;
+      lastPush.current = blob;
+      await pushSnapshot(s.cloud.patientId, s.cloud.secret, blob);
+    } catch {
+      /* offline is not an error the person needs to see mid-screen */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!state?.cloud || state.role !== 'patient') return;
+    const t = setTimeout(() => pushNow(state), 2500);
+    return () => clearTimeout(t);
+  }, [state, pushNow]);
+
+  /* ------------------------------------------------------------- alarms */
   const openAlarm = useCallback((medId: string | null, action: 'open' | 'taken' | 'skip' | 'snooze' = 'open', test = false) => {
     const s = stateRef.current;
     if (!s) return;
@@ -187,9 +222,7 @@ function AppInner() {
           ? {
               ...prev,
               lastTakenDay: new Date().toDateString(),
-              meds: prev.meds.map((x) =>
-                x.id === med.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x,
-              ),
+              meds: prev.meds.map((x) => (x.id === med.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x)),
             }
           : prev,
       );
@@ -216,42 +249,40 @@ function AppInner() {
     return off;
   }, [openAlarm]);
 
-  // 5. explain the three permissions in Arabic, once, and at the moment they mean something:
-  //    after the first medicine is saved. Asking a brand-new user for notifications, exact
-  //    alarms and battery exemption before they have seen the home screen is how apps get refused.
-  //    The follower side never needs them: it schedules nothing.
+  /* ------------------------------------------ permissions, once, in Arabic */
   useEffect(() => {
     if (Platform.OS === 'web' || !state || setupShown.current) return;
     if (state.role === 'follower') return;
     if (!state.meds.length) return;
-    if (screen !== 'home' && screen !== 'homeMin') return;
+    if (screen !== 'home') return;
     status().then((p) => {
-      if (!(p.notifications && p.exactAlarm && !p.batteryOptimised)) {
+      if (!p.notifications) {
         setupShown.current = true;
         setSetup(true);
       }
     });
   }, [state, screen]);
 
-  // 6. the back button goes back one screen, and only leaves the app from home or welcome
+  /* --------------------------------------------------------- back button */
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      // the alarm, the ringing siren and the permission sheet are never dismissed with back
       if (screen === 'alarm' || screen === 'sos' || setup) return true;
-      // home (patient or follower) and welcome are the two places where back leaves the app
-      if (screen === 'home' || screen === 'homeMin' || screen === 'welcome') return false;
-      // the follower screen is the follower's home, but a patient opened it from theirs
-      if (screen === 'follower') {
-        if (stateRef.current?.role === 'follower') return false;
-        setScreen('home');
+      if (screen === 'home' || screen === 'welcome' || screen === 'following') {
+        if (screen === 'following' && stateRef.current?.role === 'patient') {
+          setScreen('home');
+          return true;
+        }
+        return false;
+      }
+      if (screen === 'join') {
+        setScreen('welcome');
         return true;
       }
       if (screen === 'name') {
         setScreen('welcome');
         return true;
       }
-      // every other screen is one step away from home
       setEditMed(null);
       setAlarmIsTest(false);
       setScreen('home');
@@ -260,25 +291,42 @@ function AppInner() {
     return () => sub.remove();
   }, [screen, setup]);
 
-  const choose = useCallback((medId: string, c: Choice) => {
-    setState((s) => (s ? { ...s, choices: { ...s.choices, [medId]: c } } : s));
-  }, []);
-
+  /* ------------------------------------------------------------ actions */
   const chooseRole = useCallback((role: Role) => {
     setState((s) => (s ? { ...s, role } : s));
     setScreen('name');
   }, []);
 
-  const saveName = useCallback((name: string, relation?: string) => {
-    setState((s) => (s ? { ...s, patientName: name, relation } : s));
-    // first run: capture the emergency number before anyone needs it, but let it be skipped
+  const saveName = useCallback(async (name: string, relation?: string, phone?: string) => {
+    const role = stateRef.current?.role ?? 'patient';
+    setState((s) => (s ? { ...s, patientName: name, relation, profile: { ...s.profile, phone: phone || s.profile.phone } } : s));
+    if (role === 'follower') {
+      setScreen('join');
+      return;
+    }
+    // register the patient's own number once, so followers can be paired to it
+    if (phone && !stateRef.current?.cloud) {
+      try {
+        const reg = await registerPatient(phone);
+        setState((s) =>
+          s ? { ...s, cloud: { patientId: reg.patientId, secret: reg.secret, salt: reg.salt, snapshotKey: newSnapshotKey() } } : s,
+        );
+      } catch {
+        /* the app still works offline; pairing can be set up later */
+      }
+    }
     if (!stateRef.current?.emergency) {
       setEmergencyFrom('setup');
       setScreen('emergency');
       return;
     }
-    setScreen((state?.role ?? 'patient') === 'follower' ? 'follower' : 'home');
-  }, [state?.role]);
+    setScreen('home');
+  }, []);
+
+  const saveContact = useCallback((c: EmergencyContact) => {
+    setState((s) => (s ? { ...s, emergency: c } : s));
+    setScreen(emergencyFrom === 'setup' ? 'home' : emergencyFrom);
+  }, [emergencyFrom]);
 
   const saveMed = useCallback((m: Med) => {
     setState((s) => {
@@ -291,7 +339,6 @@ function AppInner() {
   }, []);
 
   const deleteMed = useCallback((m: Med) => {
-    // stop its reminders first, then take it out of the list and out of the report
     dismissAlarm(m);
     cancelMedTriggers(m.id);
     setState((s) => {
@@ -306,33 +353,10 @@ function AppInner() {
 
   const addEvent = useCallback((kind: 'sos' | 'unwell') => {
     setState((s) =>
-      s
-        ? {
-            ...s,
-            events: [...s.events, { id: `${kind}-${Date.now().toString(36)}`, kind, at: new Date().toISOString() }].slice(-100),
-          }
-        : s,
+      s ? { ...s, events: [...s.events, { id: `${kind}-${Date.now().toString(36)}`, kind, at: new Date().toISOString() }].slice(-100) } : s,
     );
   }, []);
 
-  const markCalled = useCallback(() => {
-    setState((s) => {
-      if (!s || s.events.length === 0) return s;
-      const events = [...s.events];
-      const last = events[events.length - 1];
-      if (last.calledAt) return s;
-      events[events.length - 1] = { ...last, calledAt: new Date().toISOString() };
-      return { ...s, events };
-    });
-  }, []);
-
-  const saveContact = useCallback((c: EmergencyContact) => {
-    setState((s) => (s ? { ...s, emergency: c } : s));
-    setScreen(emergencyFrom === 'setup' ? 'home' : emergencyFrom);
-  }, [emergencyFrom]);
-
-  // «الحقوني» and «أنا تعبان» act immediately, with or without a saved number.
-  // Asking for a contact before helping is the one thing this screen must never do.
   const pressSos = useCallback(() => {
     addEvent('sos');
     startSiren();
@@ -345,160 +369,151 @@ function AppInner() {
     setScreen('unwell');
   }, [addEvent]);
 
-  if (!ready || !state) return <View style={s.loading} />;
+  const answerCheckin = useCallback((kind: 'ok' | 'tired') => {
+    setState((prev) =>
+      prev ? { ...prev, checkState: kind, lastCheckAt: new Date().toISOString(), checkinDueAt: undefined } : prev,
+    );
+  }, []);
 
-  const { meds, choices, emergency } = state;
+  const saveReading = useCallback((draft: { kind: ReadingKind; value: string; photo?: string }) => {
+    const def = READING_DEFS[draft.kind];
+    const parsed = parseReading(draft.kind, draft.value);
+    if (!parsed.ok) return;
+    const entry: Reading = {
+      id: `r-${Date.now().toString(36)}`,
+      kind: draft.kind,
+      label: def.label,
+      value: parsed.value,
+      unit: def.unit,
+      at: new Date().toISOString(),
+      photo: draft.photo,
+    };
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            readings: [...prev.readings, entry].slice(-200),
+            // a fresh out-of-range reading starts blinking again
+            alertsMuted: parsed.outOfRange ? prev.alertsMuted.filter((k) => k !== draft.kind) : prev.alertsMuted,
+          }
+        : prev,
+    );
+    setReadingKind(null);
+  }, []);
 
-  const snooze = (m: Med | null) => {
-    if (m) snoozeAlarm(m, 10);
-    setScreen('home');
-  };
+  const saveFood = useCallback((f: { kind: 'food' | 'drink'; text: string }) => {
+    setState((prev) =>
+      prev ? { ...prev, food: [...prev.food, { id: `f-${Date.now().toString(36)}`, kind: f.kind, text: f.text, at: new Date().toISOString() }].slice(-100) } : prev,
+    );
+    setFoodKind(null);
+  }, []);
 
-  const takeDose = (m: Med | null) => {
-    if (m) {
-      dismissAlarm(m);
-      if (alarmIsTest) {
-        // a test alarm must never change the real box
-        setAlarmIsTest(false);
-        setScreen('home');
-        return;
-      }
-      setState((s) =>
-        s
+  const addScan = useCallback((entry: Omit<ScanEntry, 'id' | 'at'>) => {
+    setState((prev) => (prev ? { ...prev, scans: [...prev.scans, { ...entry, id: `s-${Date.now().toString(36)}`, at: new Date().toISOString() }].slice(-50) } : prev));
+  }, []);
+
+  const addFollower = useCallback((name: string, phone: string) => {
+    const f: Follower = { id: `f-${Date.now().toString(36)}`, name, phone, invitedAt: new Date().toISOString() };
+    setState((prev) => (prev ? { ...prev, followers: [...prev.followers, f].slice(0, 7) } : prev));
+  }, []);
+
+  const inviteFollower = useCallback(async (id: string) => {
+    const s = stateRef.current;
+    if (!s?.cloud) return;
+    setBusy(true);
+    try {
+      const inv = await createInvite(s.cloud.patientId, s.cloud.secret);
+      setState((prev) =>
+        prev
           ? {
-              ...s,
-              lastTakenDay: new Date().toDateString(),
-              meds: s.meds.map((x) =>
-                x.id === m.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x,
+              ...prev,
+              followers: prev.followers.map((f) =>
+                f.id === id ? { ...f, code: inv.code, token: inv.token, keyAtInvite: prev.cloud?.snapshotKey, needsNewLink: false } : f,
               ),
             }
-          : s,
+          : prev,
       );
+    } catch {
+      /* leave the row as it was; the person can press again */
     }
-    setScreen('home');
-  };
+    setBusy(false);
+  }, []);
 
-  const saveReading = (r: { label: string; value: string; unit?: string; at: string; icon: any; color: string }) => {
-    setState((prev) => (prev ? { ...prev, readings: [...prev.readings, r].slice(-100) } : prev));
-    setSheet(null);
-  };
+  const removeFollower = useCallback(async (id: string) => {
+    const s = stateRef.current;
+    if (!s) return;
+    const gone = s.followers.find((f) => f.id === id);
+    if (s.cloud && gone?.token) {
+      try {
+        await revokeToken(s.cloud.patientId, s.cloud.secret, gone.token);
+      } catch {}
+    }
+    // a removed follower must not be able to read anything from now on:
+    // the snapshot key rotates, the snapshot is re-encrypted, and everyone
+    // still on the list is marked to receive a fresh link
+    const newKey = newSnapshotKey();
+    const next: SavedState = {
+      ...s,
+      followers: s.followers.filter((f) => f.id !== id).map((f) => ({ ...f, code: undefined, token: f.token, needsNewLink: true })),
+      cloud: s.cloud ? { ...s.cloud, snapshotKey: newKey } : s.cloud,
+    };
+    setState(next);
+    if (next.cloud) {
+      try {
+        const blob = encryptSnapshot(newKey, next.cloud.patientId, sharedFrom(next));
+        await pushSnapshot(next.cloud.patientId, next.cloud.secret, blob);
+      } catch {}
+    }
+  }, []);
 
-  const saveCheckins = (c: { enabled: boolean; times: string[]; quietStart: string; quietEnd: string }) => {
-    setState((prev) => (prev ? { ...prev, checkins: c } : prev));
-    setSheet(null);
-    // the phone schedules these itself; the browser cannot
-    if (Platform.OS !== 'web') scheduleCheckins(c).catch(() => {});
-  };
+  const resendAll = useCallback(async () => {
+    const s = stateRef.current;
+    if (!s?.cloud) return;
+    setBusy(true);
+    for (const f of s.followers.filter((x) => x.needsNewLink)) {
+      await inviteFollower(f.id);
+    }
+    setBusy(false);
+  }, [inviteFollower]);
 
-  const setGap = (n: number) => setState((prev) => (prev ? { ...prev, gapMinutes: n } : prev));
+  const joinPatient = useCallback(async (code: string, key: string): Promise<string | null> => {
+    try {
+      const claimed = await claimInvite(code);
+      setState((prev) => (prev ? { ...prev, link: { patientId: claimed.patientId, token: claimed.token, key } } : prev));
+      setScreen('following');
+      return null;
+    } catch (e: any) {
+      const msg = String(e?.message || '');
+      if (msg.includes('already_used')) return 'الدعوة دي اتستخدمت قبل كده. اطلب من المريض دعوة جديدة.';
+      if (msg.includes('not_found')) return 'الكود مش موجود. اتأكد إنك نسخت الرسالة كلها.';
+      return 'مش قادرين نوصل للسيرفر دلوقتي. جرّب تاني.';
+    }
+  }, []);
 
-  const saveFood = (f: { id: string; kind: 'food' | 'drink'; text: string; at: string }) => {
-    setState((prev) => (prev ? { ...prev, food: [...prev.food, f].slice(-100) } : prev));
-    setSheet(null);
-  };
+  if (!ready || !state) return <View style={s.loading} />;
 
-  const homeProps = {
-    variant: 'full' as const,
-    meds,
-    choices,
-    onChoice: choose,
-    onReport: () => setScreen('report'),
-    onFollower: () => setScreen('follower'),
-    readings: state.readings,
-    food: state.food,
-    onAddReading: () => setSheet('reading'),
-    onAddFood: () => setSheet('food'),
-    checkins: state.checkins,
-    gapMinutes: state.gapMinutes,
-    onEditCheckins: () => setSheet('checkins'),
-    checkState: state.checkState,
-    lastCheckAt: state.lastCheckAt,
-    patientName: state.patientName,
-    contactName: emergency?.name,
-    onSos: pressSos,
-    onUnwell: pressUnwell,
-    onEditContact: () => setScreen('emergency'),
-    onTestAlarm: () => {
-      // the browser has no scheduler and no permissions to grant: show the screen itself
-      if (Platform.OS === 'web') {
-        setAlarmMed(meds[0] ?? TEST_MED);
-        setAlarmIsTest(true);
-        setScreen('alarm');
-        return;
-      }
-      setSetup(true);
-    },
-    onCheckIn: (kind: 'ok' | 'tired') => {
-      setState((prev) => (prev ? { ...prev, checkState: kind, lastCheckAt: new Date().toISOString() } : prev));
-    },
-  };
+  const { meds, choices, emergency, profile } = state;
 
   return (
     <View style={s.root}>
       {screen === 'welcome' && <Welcome onPatient={() => chooseRole('patient')} onFollower={() => chooseRole('follower')} />}
-      {screen === 'home' && (
-        <PatientHome
-          {...homeProps}
-          onMedPress={(m) => {
-            setEditMed(m);
-            setScreen('addMed');
-          }}
-          onAddMed={() => {
-            setEditMed(null);
-            setScreen('addMed');
-          }}
-        />
-      )}
-      {screen === 'homeMin' && <PatientHome {...homeProps} variant="min" />}
-      {screen === 'addMed' && (
-        <AddMed
-          existing={meds}
-          initial={editMed}
-          onBack={() => {
-            setEditMed(null);
-            setScreen('home');
-          }}
-          onSave={saveMed}
-          onDelete={deleteMed}
-        />
-      )}
-      {screen === 'follower' && (
-        <Follower
-          onBack={() => setScreen(state.role === 'patient' ? 'home' : 'welcome')}
-          patientName={state.patientName ?? ''}
-          relation={state.relation}
-          meds={meds}
-          choices={choices}
-          readings={state.readings}
-          events={state.events}
-          checkState={state.checkState}
-          lastCheckAt={state.lastCheckAt}
-        />
-      )}
+
       {screen === 'name' && (
         <NameScreen
           role={state.role ?? 'patient'}
           initialName={state.patientName}
           initialRelation={state.relation}
+          initialPhone={profile.phone}
           onSave={saveName}
           onBack={() => setScreen('welcome')}
         />
       )}
-      {screen === 'report' && (
-        <Report
-          onBack={() => setScreen('home')}
-          meds={meds}
-          choices={choices}
-          readings={state.readings}
-          events={state.events}
-          patientName={state.patientName ?? ''}
-          onNameChange={(v) => setState((prev) => (prev ? { ...prev, patientName: v } : prev))}
-        />
-      )}
+
       {screen === 'emergency' && (
         <Emergency
           initial={emergency}
           setup={emergencyFrom === 'setup'}
+          ownPhone={profile.phone}
           onSave={saveContact}
           onSkip={emergencyFrom === 'setup' ? () => setScreen('home') : undefined}
           onClear={() => {
@@ -513,50 +528,181 @@ function AppInner() {
           onBack={() => setScreen(emergencyFrom === 'home' ? 'home' : emergencyFrom)}
         />
       )}
+
+      {(screen === 'home' || screen === 'homeMin') && (
+        <PatientHome
+          variant={screen === 'homeMin' ? 'min' : 'full'}
+          meds={meds}
+          choices={choices}
+          onChoice={(id, c) => setState((prev) => (prev ? { ...prev, choices: { ...prev.choices, [id]: c } } : prev))}
+          onReport={(scope) => { setReportScope(scope); setScreen('report'); }}
+          onFollowers={() => setScreen('followers')}
+          readings={state.readings}
+          mutedAlerts={state.alertsMuted}
+          onOpenReading={(kind) => setReadingKind(kind)}
+          onStopAlert={(kind) => setState((prev) => (prev && !prev.alertsMuted.includes(kind) ? { ...prev, alertsMuted: [...prev.alertsMuted, kind] } : prev))}
+          onAddFood={(kind) => setFoodKind(kind)}
+          onEditTimes={(kind) => setTimesKind(kind)}
+          food={state.food}
+          foodTimes={state.foodTimes}
+          drinkTimes={state.drinkTimes}
+          checkins={state.checkins}
+          checkinDue={state.checkinDueAt}
+          onAnswerCheckin={answerCheckin}
+          checkState={state.checkState}
+          lastCheckAt={state.lastCheckAt}
+          patientName={state.patientName}
+          contactName={emergency?.name}
+          onSos={pressSos}
+          onUnwell={pressUnwell}
+          onEditContact={() => { setEmergencyFrom('home'); setScreen('emergency'); }}
+          onTestAlarm={() => {
+            if (Platform.OS === 'web') {
+              setAlarmMed(meds[0] ?? TEST_MED);
+              setAlarmIsTest(true);
+              setScreen('alarm');
+              return;
+            }
+            setSetup(true);
+          }}
+          onMedPress={(m) => { setEditMed(m); setScreen('addMed'); }}
+          onAddMed={() => { setEditMed(null); setScreen('addMed'); }}
+          onEditCheckins={() => setSheet('checkins')}
+          onScans={() => setScreen('scans')}
+          onProfile={() => setScreen('profile')}
+          gapMinutes={state.gapMinutes}
+        />
+      )}
+
+      {screen === 'addMed' && (
+        <AddMed
+          existing={meds}
+          initial={editMed}
+          onBack={() => { setEditMed(null); setScreen('home'); }}
+          onSave={saveMed}
+          onDelete={deleteMed}
+        />
+      )}
+
+      {screen === 'report' && (
+        <Report
+          scope={reportScope}
+          onBack={() => setScreen('home')}
+          patientName={state.patientName ?? ''}
+          profile={profile}
+          meds={meds}
+          choices={choices}
+          readings={state.readings}
+          events={state.events}
+          food={state.food}
+          scans={state.scans}
+          onNameChange={(v) => setState((prev) => (prev ? { ...prev, patientName: v } : prev))}
+        />
+      )}
+
+      {screen === 'followers' && (
+        <Followers
+          followers={state.followers}
+          snapshotKey={state.cloud?.snapshotKey || ''}
+          busy={busy}
+          onBack={() => setScreen('home')}
+          onAdd={addFollower}
+          onInvite={inviteFollower}
+          onRemove={removeFollower}
+          onResend={resendAll}
+        />
+      )}
+
+      {screen === 'scans' && (
+        <Scans
+          scans={state.scans}
+          onBack={() => setScreen('home')}
+          onAdd={addScan}
+          onDelete={(id) => setState((prev) => (prev ? { ...prev, scans: prev.scans.filter((x) => x.id !== id) } : prev))}
+        />
+      )}
+
+      {screen === 'profile' && (
+        <Profile
+          profile={profile}
+          patientName={state.patientName}
+          onBack={() => setScreen('home')}
+          onSave={(p: ProfileType) => { setState((prev) => (prev ? { ...prev, profile: p } : prev)); setScreen('home'); }}
+        />
+      )}
+
+      {screen === 'join' && <Join onBack={() => setScreen('welcome')} onJoin={joinPatient} />}
+
+      {screen === 'following' && state.link && (
+        <FollowerView
+          link={state.link}
+          onBack={() => setScreen(state.role === 'patient' ? 'home' : 'welcome')}
+          onUnlink={() => {
+            setState((prev) => {
+              if (!prev) return prev;
+              const next = { ...prev };
+              delete next.link;
+              return next;
+            });
+            setScreen('join');
+          }}
+        />
+      )}
+
       {(screen === 'sos' || screen === 'unwell') && (
         <Sos
           mode={screen === 'sos' ? 'sos' : 'unwell'}
-          contact={emergency}
-          onAddContact={() => {
-            setEmergencyFrom(screen === 'sos' ? 'sos' : 'unwell');
-            setScreen('emergency');
+          followers={state.followers}
+          contactName={emergency?.name}
+          onAddContact={() => { setEmergencyFrom(screen === 'sos' ? 'sos' : 'unwell'); setScreen('emergency'); }}
+          onCall={() => {
+            setState((prev) => {
+              if (!prev || prev.events.length === 0) return prev;
+              const events = [...prev.events];
+              const last = events[events.length - 1];
+              if (last.calledAt) return prev;
+              events[events.length - 1] = { ...last, calledAt: new Date().toISOString() };
+              return { ...prev, events };
+            });
           }}
-          onCall={markCalled}
-          onStopSiren={() => {
-            stopSiren();
-            setScreen('home');
-          }}
-          onStartSiren={() => {
-            startSiren();
-            setScreen('sos');
-          }}
+          onStopSiren={() => { stopSiren(); setScreen('home'); }}
+          onStartSiren={() => { startSiren(); setScreen('sos'); }}
           onDone={() => setScreen('home')}
         />
       )}
+
       {screen === 'alarm' && alarmMed && (
         <MedAlarm
           med={alarmMed}
           remaining={alarmMed.remaining}
-          onTaken={() => takeDose(alarmMed)}
-          onSkipped={() => {
+          onTaken={() => {
             dismissAlarm(alarmMed);
+            if (!alarmIsTest) {
+              setState((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      lastTakenDay: new Date().toDateString(),
+                      meds: prev.meds.map((x) => (x.id === alarmMed.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x)),
+                    }
+                  : prev,
+              );
+            }
             setAlarmIsTest(false);
             setScreen('home');
           }}
-          onSnooze={() => {
-            setAlarmIsTest(false);
-            snooze(alarmMed);
-          }}
+          onSkipped={() => { dismissAlarm(alarmMed); setAlarmIsTest(false); setScreen('home'); }}
+          onSnooze={() => { snoozeAlarm(alarmMed, 10); setAlarmIsTest(false); setScreen('home'); }}
         />
       )}
-      {(setup || webSetup) && (
+
+      {(setup || (Platform.OS === 'web' && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('screen') === 'setup')) && (
         <AlarmSetup
           med={alarmMed ?? meds[0] ?? TEST_MED}
           onClose={() => setSetup(false)}
           onTest={() => {
             const m = meds[0] ?? TEST_MED;
             if (Platform.OS === 'web') {
-              // the browser has no scheduler: show the screen the phone would show
               setSetup(false);
               setAlarmMed(m);
               setAlarmIsTest(true);
@@ -571,14 +717,44 @@ function AppInner() {
       <CheckinSheet
         visible={sheet === 'checkins'}
         onClose={() => setSheet(null)}
-        onSave={saveCheckins}
+        onSave={(c) => {
+          setState((prev) => (prev ? { ...prev, checkins: c } : prev));
+          setSheet(null);
+          if (Platform.OS !== 'web') scheduleCheckins(c).catch(() => {});
+        }}
         initial={state.checkins}
-        gapMinutes={state.gapMinutes}
-        onGapChange={setGap}
       />
-      <ReadingSheet visible={sheet === 'reading'} onClose={() => setSheet(null)} onSave={saveReading} />
-      <FoodSheet visible={sheet === 'food'} onClose={() => setSheet(null)} onSave={saveFood} />
 
+      <ReminderTimesSheet
+        visible={timesKind !== null}
+        title={timesKind === 'drink' ? 'مواعيد الشرب' : 'مواعيد الأكل'}
+        times={timesKind === 'drink' ? state.drinkTimes : state.foodTimes}
+        onClose={() => setTimesKind(null)}
+        onSave={(list) => {
+          const kind = timesKind;
+          setState((prev) =>
+            prev ? { ...prev, ...(kind === 'drink' ? { drinkTimes: list } : { foodTimes: list }) } : prev,
+          );
+          setTimesKind(null);
+          if (Platform.OS !== 'web') {
+            (kind === 'drink' ? scheduleDrink(list) : scheduleFood(list)).catch(() => {});
+          }
+        }}
+      />
+
+      <ReadingSheet
+        visible={readingKind !== null}
+        initialKind={readingKind ?? 'pressure'}
+        onClose={() => setReadingKind(null)}
+        onSave={saveReading}
+      />
+
+      <FoodSheet
+        visible={foodKind !== null}
+        initialKind={foodKind ?? 'food'}
+        onClose={() => setFoodKind(null)}
+        onSave={saveFood}
+      />
     </View>
   );
 }
@@ -586,17 +762,8 @@ function AppInner() {
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   loading: { flex: 1, backgroundColor: C.bg },
-  overlay: { flex: 1, backgroundColor: 'rgba(22,35,44,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 22, paddingBottom: 28 },
-  sheetTitle: { fontFamily: FONT, fontSize: 22, fontWeight: '800', color: C.text, textAlign: 'right' },
-  sheetBody: { fontFamily: FONT, fontSize: 15, color: C.sub, textAlign: 'right', marginTop: 8, lineHeight: 24 },
-  sheetPrimary: { marginTop: 18, height: 56, borderRadius: 16, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
-  sheetPrimaryText: { fontFamily: FONT, fontSize: 18, fontWeight: '800', color: '#fff' },
-  sheetGhost: { marginTop: 8, height: 48, alignItems: 'center', justifyContent: 'center' },
-  sheetGhostText: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.sub },
 });
 
-/** The app always renders inside the guard, so a launch error names itself instead of a white screen. */
 export default function App() {
   return (
     <Guard>

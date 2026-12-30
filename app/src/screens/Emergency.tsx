@@ -16,8 +16,11 @@ export function Emergency({
   onBack,
   setup = false,
   onSkip,
+  ownPhone,
 }: {
   initial?: EmergencyContact;
+  /** the patient's own number, so it can never be saved as his emergency contact */
+  ownPhone?: string;
   onSave: (c: EmergencyContact) => void;
   onClear?: () => void;
   onBack: () => void;
@@ -34,6 +37,11 @@ export function Emergency({
     const cleanPhone = phone.replace(/[^\d+]/g, '');
     if (cleanName.length < 2) return setError('اكتب اسم الشخص');
     if (cleanPhone.replace(/\D/g, '').length < 8) return setError('رقم الموبايل ناقص');
+    const digits = cleanPhone.replace(/\D/g, '').replace(/^20/, '0');
+    const own = String(ownPhone || '').replace(/\D/g, '').replace(/^20/, '0');
+    if (own && digits && (digits === own || digits.slice(-10) === own.slice(-10))) {
+      return setError('ده رقمك إنت. اكتب رقم حد تاني تقدر تكلمه وقت الطوارئ.');
+    }
     onSave({ name: cleanName, phone: cleanPhone });
   };
 

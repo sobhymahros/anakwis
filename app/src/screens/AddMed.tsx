@@ -3,6 +3,8 @@ import { View, Text, TextInput, Pressable, StyleSheet, Image, Platform, Modal } 
 import { Screen, DetailHeader, Card, SectionTitle, Hint } from '../components/ui';
 import { C, FONT } from '../theme';
 import type { Med } from '../data/sample';
+import { TimePicker } from '../components/TimePicker';
+import { timeLabel } from '../alarm-time';
 
 /** The five times an elderly patient actually takes medicine. */
 const SLOTS: { time: string; label: string }[] = [
@@ -53,6 +55,7 @@ export function AddMed({
   const [photo, setPhoto] = useState<string | null>(initial?.photo ?? null);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingTime, setEditingTime] = useState<number | null>(null);
 
   const setCount = (n: number) => {
     setPerDay(n);
@@ -132,32 +135,24 @@ export function AddMed({
 
         <SectionTitle>كام مرة في اليوم</SectionTitle>
         <View style={s.chips}>
-          {[1, 2, 3].map((n) => (
+          {[1, 2, 3, 4, 5, 6].map((n) => (
             <Pressable key={n} onPress={() => setCount(n)} style={[s.chip, perDay === n && s.chipOn]}>
-              <Text style={[s.chipText, perDay === n && s.chipTextOn]}>{n === 1 ? 'مرة' : n === 2 ? 'مرتين' : '3 مرات'}</Text>
+              <Text style={[s.chipText, perDay === n && s.chipTextOn]}>{n === 1 ? 'مرة' : n === 2 ? 'مرتين' : `${n} مرات`}</Text>
             </Pressable>
           ))}
         </View>
 
         {times.map((t, i) => (
-          <View key={i}>
-            <SectionTitle>{perDay === 1 ? 'الميعاد' : `ميعاد المرة ${i + 1}`}</SectionTitle>
-            <View style={s.chips}>
-              {SLOTS.map((slot) => (
-                <Pressable
-                  key={slot.time}
-                  onPress={() => {
-                    const next = [...times];
-                    next[i] = slot.time;
-                    setTimes(next);
-                  }}
-                  style={[s.chip, t === slot.time && s.chipOn]}
-                >
-                  <Text style={[s.chipText, t === slot.time && s.chipTextOn]}>{slot.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
+          <Pressable
+            key={i}
+            onPress={() => setEditingTime(i)}
+            style={{ flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', height: 54, borderRadius: 14, backgroundColor: C.tileBg, paddingHorizontal: 14, marginTop: 8 }}
+          >
+            <Text style={{ fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.text }}>
+              {perDay === 1 ? 'الميعاد' : `المرة ${i + 1}`}
+            </Text>
+            <Text style={{ fontFamily: FONT, fontSize: 15, fontWeight: '800', color: C.green }}>{timeLabel(t)}</Text>
+          </Pressable>
         ))}
 
         <SectionTitle>كام قرص في العلبة</SectionTitle>
@@ -190,6 +185,20 @@ export function AddMed({
           <Text style={s.deleteText}>امسح الدوا</Text>
         </Pressable>
       ) : null}
+
+      <TimePicker
+        visible={editingTime !== null}
+        value={editingTime !== null ? times[editingTime] : '08:00'}
+        title={editingTime !== null && perDay > 1 ? `المرة ${editingTime + 1}` : 'الميعاد'}
+        onCancel={() => setEditingTime(null)}
+        onConfirm={(hhmm) => {
+          if (editingTime === null) return;
+          const next = [...times];
+          next[editingTime] = hhmm;
+          setTimes(next);
+          setEditingTime(null);
+        }}
+      />
 
       {confirmDelete ? (
         <Modal transparent visible animationType="fade" onRequestClose={() => setConfirmDelete(false)}>

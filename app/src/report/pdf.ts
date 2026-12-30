@@ -1,20 +1,26 @@
 import { Platform } from 'react-native';
 import type { Med, Choice, Reading } from '../data/sample';
-import { interactionCards, CHOICE_LABEL, daysLeft } from '../data/sample';
+import { interactionCards, CHOICE_LABEL } from '../data/sample';
 import { clockLabel, dateLabel } from '../dates';
-import type { EmergencyEvent } from '../store';
+import { READING_DEFS, kindOf } from '../data/readings';
+import { timeLabel } from '../alarm-time';
+import type { EmergencyEvent, FoodEntry, Profile, ScanEntry } from '../store';
 
 export type ReportInput = {
   meds: Med[];
   choices: Record<string, Choice>;
   readings?: Reading[];
   events?: EmergencyEvent[];
-  /** exactly what the user typed; the PDF never invents a name */
+  food?: FoodEntry[];
+  scans?: ScanEntry[];
   patientName?: string;
+  profile?: Profile;
+  /** how many days back the report covers, counting today */
+  periodDays: number;
 };
 
 function esc(v: string) {
-  return v
+  return String(v ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -22,159 +28,163 @@ function esc(v: string) {
     .replace(/'/g, '&#39;');
 }
 
-/** The printable report: one A4 page, Arabic RTL, only the data the user entered. */
-export function reportHtml({ meds, choices, readings, events, patientName }: ReportInput): string {
-  const name = (patientName ?? '').trim();
-  const title = name ? `تقرير ${esc(name)}` : 'تقرير المريض';
-  const madeAt = `${dateLabel()} · ${clockLabel()}`;
+function since(days: number): number {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (Math.max(1, days) - 1));
+  return d.getTime();
+}
 
-  const rows = meds
-    .map(
-      (m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.when)}</td><td>${m.perDose} x ${m.perDay}</td><td>${m.remaining}</td><td>${daysLeft(m)}</td><td>${m.taken ? 'اتاخد' : 'لسه'}</td></tr>`,
-    )
-    .join('');
+/** The printable report: A4, Arabic RTL, only what the user entered. */
+export function buildReportHtml(input: ReportInput): string {
+  const { meds, choices, readings = [], events = [], food = [], scans = [], patientName, profile, periodDays } = input;
+  const from = since(periodDays);
+  const inPeriod = <T extends { at: string }>(list: T[]) => list.filter((x) => Date.parse(x.at) >= from);
+  const readingsIn = inPeriod(readings);
+  const eventsIn = inPeriod(events);
+  const foodIn = inPeriod(food);
+  const scansIn = inPeriod(scans);
+  const warns = interactionCards(meds);
 
-  const read = (readings ?? [])
-    .map((r) => `<tr><td>${esc(r.label)}</td><td>${esc(r.value)}${r.unit ? ' ' + esc(r.unit) : ''}</td><td>${esc(r.at)}</td></tr>`)
-    .join('');
+  const name = patientName?.trim() || 'من غير اسم';
+  const age = profile?.age?.trim();
 
-  const warns = interactionCards(meds)
-    .map((c) => {
-      const choice = choices[c.medId];
-      return `<li>${esc(c.text)} — <strong>${choice ? esc(CHOICE_LABEL[choice]) : 'لسه ما اختارش'}</strong></li>`;
-    })
-    .join('');
+  const medsHtml = meds.length
+    ? meds
+        .map((m) => {
+          const choice = choices[m.id];
+          const times = (m.times || []).map(timeLabel).join(' · ') || m.when || '—';
+          return `<tr><td>${esc(m.name)}</td><td>${esc(times)}</td><td>${choice ? esc(CHOICE_LABEL[choice]) : '—'}</td></tr>`;
+        })
+        .join('')
+    : '<tr><td colspan="3" class="none">مفيش أدوية مسجلة.</td></tr>';
 
-  const eventRows = (events ?? [])
-    .slice(-30)
-    .reverse()
-    .map((e) => {
-      const d = new Date(e.at);
-      const what = e.kind === 'sos' ? 'ضغط «الحقوني»' : 'قال إنه تعبان';
-      return `<tr><td>${esc(what)}</td><td>${esc(dateLabel(d))} · ${esc(clockLabel(d))}</td><td>${e.calledAt ? 'اتصل بحد' : 'ما اتصلش'}</td></tr>`;
-    })
-    .join('');
+  const readingsHtml = readingsIn.length
+    ? readingsIn
+        .map((r) => {
+          const kind = kindOf(r);
+          return `<tr><td>${esc(READING_DEFS[kind].label)}</td><td>${esc(r.value)} ${esc(r.unit || '')}</td><td>${esc(dateLabel(new Date(r.at)))} ${esc(clockLabel(new Date(r.at)))}</td></tr>`;
+        })
+        .join('')
+    : '<tr><td colspan="3" class="none">مفيش قراءات مسجلة.</td></tr>';
 
-  const medsBlock = meds.length
-    ? `<table><thead><tr><th>الدوا</th><th>المواعيد</th><th>الجرعة</th><th>فاضل</th><th>أيام</th><th>الحالة</th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<p class="none">مفيش أدوية مسجلة.</p>';
+  const scansHtml = scansIn.length
+    ? scansIn
+        .map((sc) => `<tr><td>${esc(sc.kind === 'scan' ? 'أشعة' : 'تحليل')}</td><td>${esc(sc.type || '—')}</td><td>${esc(sc.text || '—')}</td></tr>`)
+        .join('')
+    : '<tr><td colspan="3" class="none">مفيش أشعة ولا تحاليل مسجلة.</td></tr>';
 
-  const readBlock = read
-    ? `<table><thead><tr><th>القياس</th><th>القيمة</th><th>الوقت</th></tr></thead><tbody>${read}</tbody></table>`
-    : '<p class="none">مفيش قراءات مسجلة.</p>';
+  const eventsHtml = eventsIn.length
+    ? `<ul>${eventsIn
+        .map((e) => `<li>${e.kind === 'sos' ? 'ضغط «الحقوني»' : 'قال إنه تعبان'} — ${esc(dateLabel(new Date(e.at)))} ${esc(clockLabel(new Date(e.at)))} (${e.calledAt ? 'اتصل بحد' : 'ما اتصلش'})</li>`)
+        .join('')}</ul>`
+    : '<p class="none">مفيش أحداث.</p>';
 
-  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+  const foodHtml = foodIn.length
+    ? `<ul>${foodIn
+        .slice(-40)
+        .map((f) => `<li>${f.kind === 'food' ? 'أكل' : 'شرب'}: ${esc(f.text)} — ${esc(dateLabel(new Date(f.at)))} ${esc(clockLabel(new Date(f.at)))}</li>`)
+        .join('')}</ul>`
+    : '<p class="none">مفيش تسجيل.</p>';
+
+  const warnsHtml = warns.length
+    ? `<ul>${warns.map((w) => `<li>${esc(w.text)}</li>`).join('')}</ul>`
+    : '<p class="none">مفيش تنبيهات تعارض.</p>';
+
+  return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8" />
 <style>
-  @page { size: A4; margin: 18mm 14mm; }
-  body { font-family: "Cairo", "Segoe UI", Tahoma, sans-serif; color: #16232C; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: #6B7A80; font-size: 12px; margin-bottom: 18px; }
-  h2 { font-size: 15px; color: #0F7A55; margin: 20px 0 8px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { border-bottom: 1px solid #E3E7E0; padding: 7px 6px; text-align: right; }
-  th { background: #F4F5F0; font-weight: 700; }
-  ul { padding-inline-start: 18px; font-size: 12px; }
-  .none { font-size: 12px; color: #6B7A80; margin: 6px 0 0; }
-  .foot { margin-top: 26px; font-size: 11px; color: #6B7A80; }
+  @page { size: A4; margin: 16mm 14mm; }
+  body { font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif; color: #16232C; font-size: 12pt; line-height: 1.7; }
+  h1 { font-size: 20pt; margin: 0 0 2mm; color: #0F7A55; }
+  .sub { color: #5A6B75; font-size: 10.5pt; margin-bottom: 6mm; }
+  h2 { font-size: 13pt; color: #0F7A55; margin: 7mm 0 2mm; border-bottom: 1px solid #E3E7E0; padding-bottom: 1mm; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #E3E7E0; padding: 2mm 2.5mm; text-align: right; vertical-align: top; font-size: 10.5pt; }
+  th { background: #F4F5F0; }
+  .none { color: #7A878F; }
+  ul { margin: 0; padding-inline-start: 6mm; }
+  .box { background: #F4F5F0; border-radius: 3mm; padding: 3mm 4mm; margin: 3mm 0; font-size: 10.5pt; }
+  .k { color: #5A6B75; }
 </style></head><body>
-  <h1>${title}</h1>
-  <div class="sub">${esc(madeAt)} · بيانات من التطبيق على الموبايل</div>
-  <h2>الأدوية</h2>
-  ${medsBlock}
+  <h1>تقرير ${esc(name)}</h1>
+  <div class="sub">الفترة: آخر ${periodDays} يوم · ${esc(dateLabel(new Date()))}</div>
+  <div class="box">
+    <div><span class="k">الاسم:</span> ${esc(name)}</div>
+    ${age ? `<div><span class="k">السن:</span> ${esc(age)}</div>` : ''}
+    ${profile?.phone ? `<div><span class="k">الموبايل:</span> ${esc(profile.phone)}</div>` : ''}
+    ${profile?.diseases ? `<div><span class="k">الأمراض:</span> ${esc(profile.diseases)}</div>` : ''}
+    ${profile?.operations ? `<div><span class="k">العمليات:</span> ${esc(profile.operations)}</div>` : ''}
+    ${profile?.notes ? `<div><span class="k">معلومات إضافية:</span> ${esc(profile.notes)}</div>` : ''}
+  </div>
+
+  <h2>الأدوية ومواعيدها</h2>
+  <table><thead><tr><th>الدوا</th><th>المواعيد</th><th>قرار المريض</th></tr></thead><tbody>${medsHtml}</tbody></table>
+
+  <h2>الأشعة والتحاليل</h2>
+  <table><thead><tr><th>النوع</th><th>الاسم</th><th>اللي مكتوب</th></tr></thead><tbody>${scansHtml}</tbody></table>
+
   <h2>القراءات</h2>
-  ${readBlock}
-  ${warns ? `<h2>تنبيهات التعارض</h2><ul>${warns}</ul>` : ''}
-  ${eventRows ? `<h2>أحداث الطوارئ</h2><table><thead><tr><th>الحدث</th><th>الوقت</th><th>المكالمة</th></tr></thead><tbody>${eventRows}</tbody></table>` : ''}
-  <div class="foot">التقرير ده ملخص من بيانات المستخدم، ومش تشخيص ولا بديل عن رأي الدكتور.</div>
+  <table><thead><tr><th>القراءة</th><th>القيمة</th><th>الوقت</th></tr></thead><tbody>${readingsHtml}</tbody></table>
+
+  <h2>تنبيهات التعارض</h2>
+  ${warnsHtml}
+
+  <h2>أحداث «الحقوني» و«أنا تعبان»</h2>
+  ${eventsHtml}
+
+  <h2>الأكل والشرب</h2>
+  ${foodHtml}
 </body></html>`;
 }
 
-/** A short plain-text version of the report: the browser cannot attach a file to WhatsApp. */
-export function reportSummary({ meds, choices, readings, events, patientName }: ReportInput): string {
-  const name = (patientName ?? '').trim();
-  const lines: string[] = [
-    name ? `تقرير ${name}` : 'تقرير المريض',
-    `${dateLabel()} · ${clockLabel()}`,
-    '',
-    `الأدوية: ${meds.length}`,
-  ];
-  for (const m of meds) {
-    lines.push(`- ${m.name} · ${m.perDose} × ${m.perDay} · ${m.when}`);
+async function renderPdf(input: ReportInput): Promise<string | null> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Print = require('expo-print');
+    const { uri } = await Print.printToFileAsync({ html: buildReportHtml(input) });
+    return uri as string;
+  } catch {
+    return null;
   }
-  lines.push(`القراءات: ${(readings ?? []).length}`);
-  for (const r of readings ?? []) {
-    lines.push(`- ${r.label}: ${r.value}${r.unit ? ' ' + r.unit : ''} · ${r.at}`);
-  }
-  const warns = interactionCards(meds);
-  if (warns.length) {
-    lines.push(`تنبيهات تعارض: ${warns.length}`);
-    for (const c of warns) {
-      const choice = choices[c.medId];
-      lines.push(`- ${c.text} (${choice ? CHOICE_LABEL[choice] : 'لسه ما اختارش'})`);
-    }
-  }
-  if ((events ?? []).length) lines.push(`أحداث طوارئ: ${(events ?? []).length}`);
-  lines.push('', 'التقرير ده ملخص من بيانات المستخدم، ومش تشخيص ولا بديل عن رأي الدكتور.');
-  return lines.join('\n');
 }
 
-/**
- * Sends the report to WhatsApp.
- * On a phone the PDF is generated and handed to the share sheet with WhatsApp in the list,
- * because a file cannot be attached to a WhatsApp intent directly. In a browser there is no
- * file to attach, so WhatsApp opens with the text summary.
- */
-export async function shareReportToWhatsApp(input: ReportInput): Promise<'shared' | 'opened' | 'failed'> {
-  if (Platform.OS === 'web') {
-    try {
-      if (typeof window === 'undefined') return 'failed';
-      const w = window.open(`https://wa.me/?text=${encodeURIComponent(reportSummary(input))}`, '_blank');
-      return w ? 'opened' : 'failed';
-    } catch {
-      return 'failed';
-    }
-  }
+export type ExportResult = 'shared' | 'saved' | 'failed';
+
+/** «إرسال»: hand the PDF to the share sheet so it can go out on WhatsApp. */
+export async function shareReport(input: ReportInput): Promise<ExportResult> {
+  const uri = await renderPdf(input);
+  if (!uri) return 'failed';
   try {
-    const print = require('expo-print');
-    const sharing = require('expo-sharing');
-    const { uri } = await print.printToFileAsync({ html: reportHtml(input) });
-    if (!(await sharing.isAvailableAsync())) return 'failed';
-    await sharing.shareAsync(uri, {
-      mimeType: 'application/pdf',
-      dialogTitle: 'ابعت التقرير على واتساب',
-      UTI: 'com.adobe.pdf',
-    });
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Sharing = require('expo-sharing');
+    if (!(await Sharing.isAvailableAsync())) return 'failed';
+    await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'ابعت التقرير', UTI: 'com.adobe.pdf' });
     return 'shared';
   } catch {
     return 'failed';
   }
 }
 
-/** Opens the system print/save-as-PDF sheet on a phone, the print dialog in a browser. */
-export async function exportReport(input: ReportInput): Promise<'saved' | 'printed' | 'failed'> {
-  const html = reportHtml(input);
-  if (Platform.OS === 'web') {
-    try {
-      const w = typeof window !== 'undefined' ? window.open('', '_blank') : null;
-      if (!w) return 'failed';
-      w.document.write(html);
-      w.document.close();
-      w.focus();
-      w.print();
-      return 'printed';
-    } catch {
-      return 'failed';
-    }
-  }
+/** «تحميل»: write the PDF where the phone can keep it, through the system file picker. */
+export async function downloadReport(input: ReportInput, fileName: string): Promise<{ ok: boolean; where?: string }> {
+  const uri = await renderPdf(input);
+  if (!uri) return { ok: false };
   try {
-    const print = require('expo-print');
-    const sharing = require('expo-sharing');
-    const { uri } = await print.printToFileAsync({ html });
-    if (await sharing.isAvailableAsync()) {
-      await sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'تقرير أنا كويس', UTI: 'com.adobe.pdf' });
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const FileSystem = require('expo-file-system');
+    if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
+      const perm = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+      if (!perm.granted) return { ok: false };
+      const target = await FileSystem.StorageAccessFramework.createFileAsync(perm.directoryUri, fileName, 'application/pdf');
+      const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+      await FileSystem.writeAsStringAsync(target, base64, { encoding: FileSystem.EncodingType.Base64 });
+      return { ok: true, where: 'المجلد اللي اخترته' };
     }
-    return 'saved';
+    const dest = `${FileSystem.documentDirectory}${fileName}`;
+    await FileSystem.copyAsync({ from: uri, to: dest });
+    return { ok: true, where: dest };
   } catch {
-    return 'failed';
+    return { ok: false };
   }
 }

@@ -10,7 +10,8 @@ const TEXT = '#16232C';
 export type IconName =
   | 'check' | 'alert' | 'phone' | 'pill' | 'heart' | 'drop' | 'pulse'
   | 'bell' | 'clock' | 'xray' | 'siren' | 'whats' | 'flask' | 'doc'
-  | 'back' | 'plus' | 'down' | 'food' | 'cup' | 'msg' | 'users' | 'wifiOff';
+  | 'back' | 'plus' | 'down' | 'food' | 'cup' | 'msg' | 'users' | 'wifiOff'
+  | 'camera' | 'oxygen' | 'scan' | 'send' | 'download';
 
 type Shape = {
   d?: string[];
@@ -40,6 +41,11 @@ const SHAPES: Record<IconName, Shape> = {
   cup: { d: ['M5 8h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V8Z', 'M16 9h2.4a2.6 2.6 0 0 1 0 5.2H16', 'M4 21h14'] },
   msg: { d: ['M21 11.6a8.4 8.4 0 0 1-12.4 7.5L4 21l1.6-4.3A8.4 8.4 0 1 1 21 11.6Z'] },
   users: { circle: [{ cx: 9, cy: 8, r: 3.2 }], d: ['M3.6 20a5.4 5.4 0 0 1 10.8 0', 'M16 5.3a3.2 3.2 0 0 1 0 5.5', 'M17.6 14.5A5.4 5.4 0 0 1 20.4 19'] },
+  camera: { rect: [{ x: 2.5, y: 6.5, w: 19, h: 13, rx: 3.2 }], circle: [{ cx: 12, cy: 13, r: 3.6 }], d: ['M8.5 6.5 9.8 4h4.4l1.3 2.5'] },
+  oxygen: { circle: [{ cx: 12, cy: 12, r: 8.6 }], d: ['M7.6 14.4c1.6-1.2 2.4-2.6 2.4-4.2 0 1.6.8 3 2.4 4.2', 'M15.2 9.6h1.9', 'M16.15 9.6v4.6', 'M15.4 13.1c.5.8 1 .8 1.5 0'] },
+  scan: { d: ['M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8', 'M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8', 'M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16', 'M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16', 'M4 12h16'] },
+  send: { d: ['M21 3 10.5 13.5', 'M21 3l-6.6 18-3.9-7.5L3 9.6 21 3Z'] },
+  download: { d: ['M12 3v11', 'M7.5 10 12 14.5 16.5 10', 'M4 20h16'] },
   wifiOff: { d: ['M2 8.5a15 15 0 0 1 5-3.1', 'M11 4.6a15 15 0 0 1 11 3.9', 'M5.5 12a10 10 0 0 1 4-2.4', 'M14.5 9.6a10 10 0 0 1 4 2.4', 'M9 15.4a5 5 0 0 1 6 0', 'M3 3l18 18'], circle: [{ cx: 12, cy: 19, r: 1.1, filled: true }] },
 };
 

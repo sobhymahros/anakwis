@@ -1,17 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Modal, ScrollView } from 'react-native';
-import { C, FONT } from '../theme';
-import type { Reading } from '../data/sample';
-import type { FoodEntry } from '../store';
-import { clockLabel, todayLabel } from '../dates';
+import React, { useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { C, FONT, shadow } from '../theme';
+import { Icon } from '../icons';
+import { PrimaryButton } from './ui';
+import { TimePicker } from './TimePicker';
+import { PhotoCapture } from './PhotoCapture';
+import { READING_DEFS, READING_ORDER, parseReading, type ReadingKind } from '../data/readings';
+import { timeLabel } from '../alarm-time';
+import type { Checkins } from '../store';
 
-/** The four readings a patient actually writes down. Nothing is calculated here. */
-const READING_KINDS: { key: string; label: string; unit: string; icon: Reading['icon']; color: string; hint: string }[] = [
-  { key: 'bp', label: 'الضغط', unit: 'مم زئبق', icon: 'heart', color: C.red, hint: 'مثال: 120/80' },
-  { key: 'sugar', label: 'السكر', unit: 'mg/dl', icon: 'drop', color: C.amber, hint: 'مثال: 110' },
-  { key: 'oxygen', label: 'الأكسجين', unit: '%', icon: 'pulse', color: C.blue, hint: 'مثال: 97' },
-  { key: 'pulse', label: 'النبض', unit: 'في الدقيقة', icon: 'heart', color: C.green, hint: 'مثال: 76' },
-];
+/* ------------------------------------------------------------------ shell */
 
 function Sheet({
   visible,
@@ -22,117 +20,137 @@ function Sheet({
 }: {
   visible: boolean;
   title: string;
-  sub: string;
+  sub?: string;
   onClose: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
         <View style={s.sheet}>
-          <Text style={s.title}>{title}</Text>
-          <Text style={s.sub}>{sub}</Text>
-          <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ paddingBottom: 6 }}>
+          <View style={s.head}>
+            <Pressable onPress={onClose} style={s.close} hitSlop={10}>
+              <Text style={s.closeText}>✕</Text>
+            </Pressable>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={s.title}>{title}</Text>
+              {!!sub && <Text style={s.sub}>{sub}</Text>}
+            </View>
+          </View>
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
             {children}
           </ScrollView>
-          <Pressable style={s.close} onPress={onClose}>
-            <Text style={s.closeText}>إلغاء</Text>
-          </Pressable>
         </View>
       </View>
     </Modal>
   );
 }
 
-/** «سجّل قراءة»: the patient types the number they read on their own device. */
+/* ------------------------------------------------------------------ reading */
+
+export type ReadingDraft = { kind: ReadingKind; value: string; photo?: string };
+
 export function ReadingSheet({
   visible,
+  initialKind = 'pressure',
   onClose,
   onSave,
 }: {
   visible: boolean;
+  initialKind?: ReadingKind;
   onClose: () => void;
-  onSave: (r: Reading) => void;
+  onSave: (r: ReadingDraft) => void;
 }) {
-  const [kind, setKind] = useState(READING_KINDS[0].key);
+  const [kind, setKind] = useState<ReadingKind>(initialKind);
   const [value, setValue] = useState('');
+  const [photo, setPhoto] = useState<string | undefined>();
   const [error, setError] = useState('');
-  const picked = READING_KINDS.find((k) => k.key === kind) ?? READING_KINDS[0];
+  const [camera, setCamera] = useState(false);
+  const def = READING_DEFS[kind];
+
+  const reset = () => {
+    setValue('');
+    setPhoto(undefined);
+    setError('');
+  };
 
   const save = () => {
-    const clean = value.trim().replace(/[^\d/.]/g, '');
-    if (!clean) return setError('اكتب القراءة زي ما هي على الجهاز');
-    const reading: Reading = {
-      label: picked.label,
-      value: clean,
-      unit: picked.unit,
-      at: `${todayLabel()} · ${clockLabel()}`,
-      icon: picked.icon,
-      color: picked.color,
-    };
-    setValue('');
-    setError('');
-    onSave(reading);
+    const parsed = parseReading(kind, value);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    onSave({ kind, value: parsed.value, photo });
+    reset();
   };
 
   return (
-    <Sheet visible={visible} title="سجّل قراءة" sub="اكتب الرقم زي ما هو على جهاز القياس" onClose={onClose}>
+    <Sheet visible={visible} title="سجّل قراءة" sub="اكتب الرقم زي ما هو على جهاز القياس" onClose={() => { reset(); onClose(); }}>
       <View style={s.chips}>
-        {READING_KINDS.map((k) => (
-          <Pressable key={k.key} onPress={() => { setKind(k.key); setError(''); }} style={[s.chip, kind === k.key && s.chipOn]}>
-            <Text style={[s.chipText, kind === k.key && s.chipTextOn]}>{k.label}</Text>
+        {READING_ORDER.map((k) => (
+          <Pressable
+            key={k}
+            onPress={() => { setKind(k); setError(''); setValue(''); }}
+            style={[s.chip, kind === k && s.chipOn]}
+          >
+            <Text style={[s.chipText, kind === k && s.chipTextOn]}>{READING_DEFS[k].label}</Text>
           </Pressable>
         ))}
       </View>
-      <Text style={s.label}>{picked.label}</Text>
+
+      <View style={s.cameraRow}>
+        <Pressable onPress={() => setCamera(true)} style={s.cameraBtn}>
+          <Icon name="camera" size={18} color={C.green} sw={2.2} />
+          <Text style={s.cameraText}>{photo ? 'صورة اتاخدت · صوّر تاني' : 'صوّر جهاز القياس'}</Text>
+        </Pressable>
+      </View>
+
       <TextInput
         value={value}
-        onChangeText={(v) => { setValue(v); setError(''); }}
-        placeholder={picked.hint}
-        placeholderTextColor="#9AA6A0"
-        keyboardType="numbers-and-punctuation"
+        onChangeText={(t) => { setValue(t); setError(''); }}
+        placeholder={def.hint}
+        placeholderTextColor={C.sub}
+        keyboardType={kind === 'pressure' ? 'numbers-and-punctuation' : 'numeric'}
         style={s.input}
+        textAlign="right"
       />
-      {error ? <Text style={s.error}>{error}</Text> : null}
-      <Pressable style={s.primary} onPress={save}>
-        <Text style={s.primaryText}>احفظ القراءة</Text>
-      </Pressable>
-      <Text style={s.foot}>القراءة بتتحفظ على الموبايل بس، ومحدش بيتنبّه لوحده.</Text>
+      <Text style={s.hintLine}>{def.normal}</Text>
+      {!!error && <Text style={s.error}>{error}</Text>}
+
+      <PrimaryButton label="احفظ القراءة" onPress={save} />
+      <PhotoCapture
+        visible={camera}
+        onClose={() => setCamera(false)}
+        onPhoto={(uri) => {
+          setPhoto(uri);
+          setCamera(false);
+        }}
+      />
     </Sheet>
   );
 }
 
-/** «سجّل أكل أو شرب»: a short note the patient writes, kept for the report. */
+/* ------------------------------------------------------------------ food */
+
 export function FoodSheet({
   visible,
+  initialKind = 'food',
   onClose,
   onSave,
 }: {
   visible: boolean;
+  initialKind?: 'food' | 'drink';
   onClose: () => void;
-  onSave: (f: FoodEntry) => void;
+  onSave: (f: { kind: 'food' | 'drink'; text: string }) => void;
 }) {
-  const [kind, setKind] = useState<'food' | 'drink'>('food');
+  const [kind, setKind] = useState<'food' | 'drink'>(initialKind);
   const [text, setText] = useState('');
-
-  const save = () => {
-    const clean = text.trim();
-    const entry: FoodEntry = {
-      id: `${Date.now()}`,
-      kind,
-      text: clean,
-      at: `${todayLabel()} · ${clockLabel()}`,
-    };
-    setText('');
-    onSave(entry);
-  };
-
   return (
     <Sheet
       visible={visible}
-      title="سجّل أكل أو شرب"
-      sub="سجّل اللي أكلته أو شربته، ولو عايز تكتب حاجة اكتبها"
-      onClose={onClose}
+      title={kind === 'food' ? 'سجّل أكل' : 'سجّل شرب'}
+      sub="اكتب اللي أكلته أو شربته، ولو عايز تكتب حاجة اكتبها"
+      onClose={() => { setText(''); onClose(); }}
     >
       <View style={s.chips}>
         <Pressable onPress={() => setKind('food')} style={[s.chip, kind === 'food' && s.chipOn]}>
@@ -142,143 +160,182 @@ export function FoodSheet({
           <Text style={[s.chipText, kind === 'drink' && s.chipTextOn]}>شرب</Text>
         </Pressable>
       </View>
-      <Text style={s.label}>تفاصيل (اختياري)</Text>
       <TextInput
         value={text}
         onChangeText={setText}
         placeholder={kind === 'food' ? 'مثال: فطار ورا الدوا' : 'مثال: كوباية مية'}
-        placeholderTextColor="#9AA6A0"
+        placeholderTextColor={C.sub}
         style={s.input}
+        textAlign="right"
       />
-      <Pressable style={s.primary} onPress={save}>
-        <Text style={s.primaryText}>احفظ</Text>
-      </Pressable>
-      <Text style={s.foot}>بيتحفظ على الموبايل بس، ومفيش تنبيه تلقائي بفاصل الأكل.</Text>
+      <PrimaryButton
+        label="احفظ"
+        onPress={() => {
+          const clean = text.trim();
+          if (!clean) return;
+          onSave({ kind, text: clean });
+          setText('');
+        }}
+      />
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------ check-ins */
+
+export function CheckinSheet({
+  visible,
+  initial,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  initial: Checkins;
+  onClose: () => void;
+  onSave: (c: Checkins) => void;
+}) {
+  const [enabled, setEnabled] = useState(initial.enabled);
+  const [times, setTimes] = useState<string[]>(initial.times.length ? initial.times : ['10:00']);
+  const [editing, setEditing] = useState<number | null>(null);
+
+  const setCount = (n: number) => {
+    const next = [...times];
+    while (next.length < n) next.push('12:00');
+    while (next.length > n) next.pop();
+    setTimes(next);
+  };
+
+  return (
+    <Sheet visible={visible} title="مواعيد الفحص" sub="التطبيق يسألك «إنت كويس؟» في المواعيد دي" onClose={onClose}>
+      <View style={s.toggleRow}>
+        <Switch
+          value={enabled}
+          onValueChange={setEnabled}
+          trackColor={{ true: C.green, false: '#D8DDD6' }}
+          thumbColor="#fff"
+        />
+        <Text style={s.toggleText}>{enabled ? 'الفحص شغال' : 'الفحص مقفول'}</Text>
+      </View>
+
+      <Text style={s.label}>كام مرة في اليوم؟</Text>
+      <View style={s.chips}>
+        {[1, 2, 3, 4, 5, 6].map((n) => (
+          <Pressable key={n} onPress={() => setCount(n)} style={[s.chip, times.length === n && s.chipOn]}>
+            <Text style={[s.chipText, times.length === n && s.chipTextOn]}>{n}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {times.map((t, i) => (
+        <Pressable key={`${i}-${t}`} onPress={() => setEditing(i)} style={s.timeRow}>
+          <Icon name="bell" size={16} color={C.green} sw={2.2} />
+          <Text style={s.timeText}>المرة {i + 1}</Text>
+          <Text style={s.timeValue}>{timeLabel(t)}</Text>
+        </Pressable>
+      ))}
+
+      <PrimaryButton label="احفظ المواعيد" onPress={() => onSave({ ...initial, enabled, times: [...times].sort() })} />
+
+      <TimePicker
+        visible={editing !== null}
+        value={editing !== null ? times[editing] : '10:00'}
+        title={`المرة ${(editing ?? 0) + 1}`}
+        onCancel={() => setEditing(null)}
+        onConfirm={(hhmm) => {
+          if (editing === null) return;
+          const next = [...times];
+          next[editing] = hhmm;
+          setTimes(next);
+          setEditing(null);
+        }}
+      />
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------- reminder times */
+
+export function ReminderTimesSheet({
+  visible,
+  title,
+  times,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  title: string;
+  times: string[];
+  onClose: () => void;
+  onSave: (times: string[]) => void;
+}) {
+  const [list, setList] = useState<string[]>(times.length ? times : ['08:00']);
+  const [editing, setEditing] = useState<number | null>(null);
+
+  const setCount = (n: number) => {
+    const next = [...list];
+    while (next.length < n) next.push('12:00');
+    while (next.length > n) next.pop();
+    setList(next);
+  };
+
+  return (
+    <Sheet visible={visible} title={title} sub="التطبيق ينبّهك في المواعيد دي" onClose={onClose}>
+      <Text style={s.label}>كام مرة في اليوم؟</Text>
+      <View style={s.chips}>
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+          <Pressable key={n} onPress={() => setCount(n)} style={[s.chip, list.length === n && s.chipOn]}>
+            <Text style={[s.chipText, list.length === n && s.chipTextOn]}>{n}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {list.map((t, i) => (
+        <Pressable key={`${i}-${t}`} onPress={() => setEditing(i)} style={s.timeRow}>
+          <Icon name="bell" size={16} color={C.green} sw={2.2} />
+          <Text style={s.timeText}>المرة {i + 1}</Text>
+          <Text style={s.timeValue}>{timeLabel(t)}</Text>
+        </Pressable>
+      ))}
+      <PrimaryButton label="احفظ المواعيد" onPress={() => onSave([...list].sort())} />
+      <TimePicker
+        visible={editing !== null}
+        value={editing !== null ? list[editing] : '08:00'}
+        title={`المرة ${(editing ?? 0) + 1}`}
+        onCancel={() => setEditing(null)}
+        onConfirm={(hhmm) => {
+          if (editing === null) return;
+          const next = [...list];
+          next[editing] = hhmm;
+          setList(next);
+          setEditing(null);
+        }}
+      />
     </Sheet>
   );
 }
 
 const s = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(18,32,26,.42)', alignItems: 'center', justifyContent: 'center', padding: 18 },
-  sheet: { width: '100%', maxWidth: 430, backgroundColor: '#fff', borderRadius: 20, padding: 18 },
-  title: { fontSize: 21, fontWeight: '800', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  sub: { fontSize: 13.5, color: C.sub, fontFamily: FONT, textAlign: 'right', marginTop: 6, lineHeight: 21 },
-  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 14 },
-  chip: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#F1F3EE', borderWidth: 1.5, borderColor: '#E2E6DE' },
-  chipOn: { backgroundColor: C.greenTint, borderColor: C.green },
-  chipText: { fontSize: 15, fontWeight: '800', color: C.onLight, fontFamily: FONT },
-  chipTextOn: { color: C.green },
-  label: { fontSize: 13.5, fontWeight: '800', color: C.sub, fontFamily: FONT, textAlign: 'right', marginTop: 16 },
-  input: { marginTop: 7, height: 48, borderRadius: 12, borderWidth: 1.5, borderColor: '#E2E6DE', paddingHorizontal: 12, fontSize: 17, color: C.text, fontFamily: FONT, textAlign: 'right' },
-  error: { fontSize: 13, color: C.red, fontFamily: FONT, textAlign: 'right', marginTop: 7 },
-  primary: { marginTop: 16, height: 54, borderRadius: 14, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
-  primaryText: { fontSize: 18, fontWeight: '800', color: '#fff', fontFamily: FONT },
-  foot: { fontSize: 12.5, color: C.sub, fontFamily: FONT, textAlign: 'right', marginTop: 10, lineHeight: 19 },
-  step: { width: 46, height: 42, borderRadius: 12, backgroundColor: '#F1F3EE', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#E2E6DE' },
-  stepText: { fontSize: 22, fontWeight: '800', color: C.green, fontFamily: FONT },
-  gapValue: { fontSize: 16, fontWeight: '800', color: C.text, fontFamily: FONT, minWidth: 90, textAlign: 'center' },
-  close: { marginTop: 12, height: 44, alignItems: 'center', justifyContent: 'center' },
-  closeText: { fontSize: 15, fontWeight: '800', color: C.sub, fontFamily: FONT },
+  overlay: { flex: 1, backgroundColor: 'rgba(22,35,44,0.45)', justifyContent: 'flex-end' },
+  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 20, paddingBottom: 26, maxHeight: '88%' },
+  head: { flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
+  close: { width: 34, height: 34, borderRadius: 12, backgroundColor: C.tileBg, alignItems: 'center', justifyContent: 'center' },
+  closeText: { fontFamily: FONT, fontSize: 16, color: C.sub, fontWeight: '800' },
+  title: { fontFamily: FONT, fontSize: 21, fontWeight: '800', color: C.text, textAlign: 'right' },
+  sub: { fontFamily: FONT, fontSize: 14, color: C.sub, textAlign: 'right', marginTop: 4, lineHeight: 21 },
+  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  chip: { paddingHorizontal: 16, height: 44, borderRadius: 12, backgroundColor: C.tileBg, alignItems: 'center', justifyContent: 'center' },
+  chipOn: { backgroundColor: C.green },
+  chipText: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.text },
+  chipTextOn: { color: '#fff' },
+  cameraRow: { marginTop: 12 },
+  cameraBtn: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: 14, borderWidth: 1.5, borderColor: C.green, borderStyle: 'dashed' },
+  cameraText: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.green },
+  input: { marginTop: 12, height: 58, borderRadius: 14, borderWidth: 1.5, borderColor: C.divider, paddingHorizontal: 14, fontFamily: FONT, fontSize: 22, fontWeight: '800', color: C.text, backgroundColor: '#fff' },
+  hintLine: { fontFamily: FONT, fontSize: 13, color: C.sub, marginTop: 6, textAlign: 'right' },
+  error: { fontFamily: FONT, fontSize: 14, color: '#B3261E', marginTop: 6, textAlign: 'right', fontWeight: '700' },
+  toggleRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, paddingVertical: 6 },
+  toggleText: { fontFamily: FONT, fontSize: 16, fontWeight: '800', color: C.text },
+  label: { fontFamily: FONT, fontSize: 14, fontWeight: '700', color: C.sub, textAlign: 'right', marginTop: 14 },
+  timeRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10, height: 54, borderRadius: 14, backgroundColor: C.tileBg, paddingHorizontal: 14, marginTop: 8 },
+  timeText: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.text },
+  timeValue: { fontFamily: FONT, fontSize: 15, fontWeight: '800', color: C.green, marginRight: 'auto' },
 });
-
-/** «مواعيد الفحص»: the times the app should ask, and the window it must stay silent. */
-const CHECK_TIMES = ['08:00', '10:00', '12:00', '14:00', '18:00', '20:00'];
-const QUIET = ['21:00', '22:00', '23:00', '00:00', '06:00', '07:00', '08:00'];
-
-function timeLabel(t: string) {
-  const [h] = t.split(':').map(Number);
-  const hour = h % 12 === 0 ? 12 : h % 12;
-  const suffix = h < 12 ? 'الصبح' : h < 17 ? 'الظهر' : h < 20 ? 'العصر' : 'بالليل';
-  return `${hour} ${suffix}`;
-}
-
-export function CheckinSheet({
-  visible,
-  onClose,
-  onSave,
-  initial,
-  gapMinutes,
-  onGapChange,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  onSave: (c: { enabled: boolean; times: string[]; quietStart: string; quietEnd: string }) => void;
-  initial: { enabled: boolean; times: string[]; quietStart: string; quietEnd: string };
-  gapMinutes: number;
-  onGapChange: (n: number) => void;
-}) {
-  const [times, setTimes] = useState<string[]>(initial.times);
-  const [quietStart, setQuietStart] = useState(initial.quietStart);
-  const [quietEnd, setQuietEnd] = useState(initial.quietEnd);
-  const [enabled, setEnabled] = useState(initial.enabled);
-
-  // The sheet stays mounted between openings, so it has to take the saved values each time
-  // it opens; otherwise it shows whatever was there on the first render, even after saving.
-  useEffect(() => {
-    if (!visible) return;
-    setTimes(initial.times);
-    setQuietStart(initial.quietStart);
-    setQuietEnd(initial.quietEnd);
-    setEnabled(initial.enabled);
-  }, [visible, initial]);
-
-  const toggle = (t: string) => setTimes((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t].sort()));
-
-  return (
-    <Sheet
-      visible={visible}
-      title="مواعيد الفحص"
-      sub="التطبيق يسألك «إنت كويس؟» في المواعيد دي، ويسكت خالص في وقت النوم"
-      onClose={onClose}
-    >
-      <Pressable onPress={() => setEnabled(!enabled)} style={[s.chip, enabled && s.chipOn, { alignSelf: 'flex-end', marginTop: 12 }]}>
-        <Text style={[s.chipText, enabled && s.chipTextOn]}>{enabled ? 'الفحص شغال' : 'الفحص مقفول'}</Text>
-      </Pressable>
-
-      <Text style={s.label}>مواعيد الفحص</Text>
-      <View style={s.chips}>
-        {CHECK_TIMES.map((t) => (
-          <Pressable key={t} onPress={() => toggle(t)} style={[s.chip, times.includes(t) && s.chipOn]}>
-            <Text style={[s.chipText, times.includes(t) && s.chipTextOn]}>{timeLabel(t)}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Text style={s.label}>وقت النوم: من</Text>
-      <View style={s.chips}>
-        {QUIET.map((t) => (
-          <Pressable key={`qs-${t}`} onPress={() => setQuietStart(t)} style={[s.chip, quietStart === t && s.chipOn]}>
-            <Text style={[s.chipText, quietStart === t && s.chipTextOn]}>{timeLabel(t)}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Text style={s.label}>لحد</Text>
-      <View style={s.chips}>
-        {QUIET.map((t) => (
-          <Pressable key={`qe-${t}`} onPress={() => setQuietEnd(t)} style={[s.chip, quietEnd === t && s.chipOn]}>
-            <Text style={[s.chipText, quietEnd === t && s.chipTextOn]}>{timeLabel(t)}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Text style={s.label}>الفاصل بين الأكل والدوا</Text>
-      <View style={[s.chips, { alignItems: 'center' }]}>
-        <Pressable onPress={() => onGapChange(Math.max(0, gapMinutes - 15))} style={s.step}>
-          <Text style={s.stepText}>−</Text>
-        </Pressable>
-        <Text style={s.gapValue}>{gapMinutes} دقيقة</Text>
-        <Pressable onPress={() => onGapChange(Math.min(180, gapMinutes + 15))} style={s.step}>
-          <Text style={s.stepText}>+</Text>
-        </Pressable>
-      </View>
-
-      <Pressable style={s.primary} onPress={() => onSave({ enabled, times: times.slice().sort(), quietStart, quietEnd })}>
-        <Text style={s.primaryText}>احفظ المواعيد</Text>
-      </Pressable>
-      <Text style={s.foot}>
-        على الموبايل، التنبيهات دي بتشتغل من التطبيق نفسه بدون سيرفر، وبتسكت جوه وقت النوم. على المتصفح مفيش تنبيه بيوصل والتطبيق مقفول.
-      </Text>
-    </Sheet>
-  );
-}

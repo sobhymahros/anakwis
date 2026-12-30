@@ -1,103 +1,94 @@
-import React, { useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, useWindowDimensions } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { C, FONT, shadow, T } from '../theme';
 import { Icon } from '../icons';
-import { C, FONT, T } from '../theme';
-import { Screen, StatusBarRow, PatientHeader, Card, BigButton, Tile, MedRow, ReadingTile, AddRow, SectionTitle, Chip, Hint, type DoseLamp } from '../components/ui';
-import { daysLeft, isRunningOut, interactionCards, type Med, type Choice, type Reading } from '../data/sample';
-import type { FoodEntry, Checkins } from '../store';
+import { Card, SectionTitle, Chip, BigButton, MedRow, AddRow, Hint, StatusBarRow, PatientHeader } from '../components/ui';
+import { ReadingTiles } from '../components/ReadingTiles';
+import { daysLeft, isRunningOut, lampsFor, interactionCards, type Med, type Choice, type Reading } from '../data/sample';
 import { InteractionCard } from '../components/InteractionCard';
-import { clockLabel, greetingLabel, todayLabel } from '../dates';
+import { READING_DEFS, type ReadingKind } from '../data/readings';
+import { clockLabel, dateLabel, greetingLabel, todayLabel } from '../dates';
+import { timeLabel } from '../alarm-time';
+import type { Checkins, FoodEntry, ScanEntry } from '../store';
 
-/**
- * Patient home — the design's two states:
- *  - 'full': every capability on (r16-07-home-full)
- *  - 'min':  only the check-in and the siren, buttons grown to fill the screen (r16-07-home-min)
- * Decision 1: the two buttons stay the biggest thing; nothing pushes them down.
- * Everything on this screen comes from what the user entered. An empty app shows empty states.
- */
-export function PatientHome({ variant, meds = [], choices = {}, onChoice, onReport, onFollower, onMedPress, onAddMed, readings = [], food = [], onAddReading, onAddFood, checkins, gapMinutes = 30, onEditCheckins, checkState, onCheckIn, lastCheckAt, patientName, contactName, onSos, onUnwell, onEditContact, onTestAlarm }: {
-  variant: 'full' | 'min';
-  meds?: Med[];
-  choices?: Record<string, Choice>;
+export type ReportScope = 'all' | 'check' | 'meds' | 'food' | 'water';
+
+/** The patient's home: the four readings, the three big buttons, and everything he records. */
+export function PatientHome({
+  variant = 'full',
+  meds,
+  choices,
+  onChoice,
+  onReport,
+  onFollowers,
+  readings,
+  mutedAlerts,
+  onOpenReading,
+  onStopAlert,
+  onAddFood,
+  onEditTimes,
+  food,
+  foodTimes,
+  drinkTimes,
+  checkins,
+  checkinDue,
+  onAnswerCheckin,
+  checkState,
+  lastCheckAt,
+  patientName,
+  contactName,
+  onSos,
+  onUnwell,
+  onEditContact,
+  onTestAlarm,
+  onMedPress,
+  onAddMed,
+  onEditCheckins,
+  onScans,
+  onProfile,
+  gapMinutes,
+}: {
+  variant?: 'full' | 'min';
+  meds: Med[];
+  choices: Record<string, Choice>;
   onChoice?: (medId: string, c: Choice) => void;
-  onReport?: () => void;
-  onFollower?: () => void;
-  onMedPress?: (m: Med) => void;
-  onAddMed?: () => void;
-  readings?: Reading[];
-  food?: FoodEntry[];
-  onAddReading?: () => void;
-  onAddFood?: () => void;
-  checkins?: Checkins;
-  gapMinutes?: number;
-  onEditCheckins?: () => void;
+  onReport: (scope: ReportScope) => void;
+  onFollowers: () => void;
+  readings: Reading[];
+  mutedAlerts: string[];
+  onOpenReading: (kind: ReadingKind) => void;
+  onStopAlert: (kind: ReadingKind) => void;
+  onAddFood: (kind: 'food' | 'drink') => void;
+  onEditTimes: (kind: 'food' | 'drink') => void;
+  food: FoodEntry[];
+  foodTimes: string[];
+  drinkTimes: string[];
+  checkins: Checkins;
+  checkinDue?: string;
+  onAnswerCheckin: (kind: 'ok' | 'tired') => void;
   checkState?: 'ok' | 'tired';
-  onCheckIn?: (kind: 'ok' | 'tired') => void;
   lastCheckAt?: string;
   patientName?: string;
   contactName?: string;
-  onSos?: () => void;
-  onUnwell?: () => void;
-  onEditContact?: () => void;
-  onTestAlarm?: () => void;
+  onSos: () => void;
+  onUnwell: () => void;
+  onEditContact: () => void;
+  onTestAlarm: () => void;
+  onMedPress: (m: Med) => void;
+  onAddMed: () => void;
+  onEditCheckins: () => void;
+  onScans: () => void;
+  onProfile: () => void;
+  gapMinutes: number;
 }) {
-  const newest = (kind: 'food' | 'drink') => {
-    const list = food.filter((f) => f.kind === kind);
-    const last = list[list.length - 1];
-    if (!last) return '';
-    return last.text ? `${last.text} · ${last.at}` : last.at;
-  };
-  const lastFood = newest('food');
-  const lastDrink = newest('drink');
+  const scrollRef = useRef<ScrollView>(null);
+  const medsY = useRef(0);
+  const cards = interactionCards(meds);
+  const name = (patientName ?? '').trim();
+  const lastCheck = lastCheckAt ? clockLabel(new Date(lastCheckAt)) : 'لسه ما قلتش';
 
-  // one lamp per dose: taken (green), due now (amber), missed (red), still to come (grey)
-  const lampsFor = (m: Med): DoseLamp[] => {
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    return (m.times ?? []).slice().sort().map((t) => {
-      const [h, mi] = t.split(':').map(Number);
-      const at = h * 60 + (mi || 0);
-      const label = `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'ص' : h < 17 ? 'ظ' : h < 20 ? 'ع' : 'م'}`;
-      const state: DoseLamp['state'] = m.taken ? 'taken' : at < nowMin - 60 ? 'missed' : at <= nowMin + 30 ? 'due' : 'soon';
-      return { label, state };
-    });
-  };
+  const lastOf = (kind: 'food' | 'drink') => food.filter((f) => f.kind === kind).slice(-1)[0];
 
-  // the last check-in time that already passed today
-  const missedCheckin = (() => {
-    if (!checkins?.enabled || !checkins.times.length) return null;
-    // never accuse someone who has not started yet: no "you missed 10:00" on the first day
-    if (!lastCheckAt) return null;
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    const passed = checkins.times
-      .map((t) => { const [h, mi] = t.split(':').map(Number); return { t, at: h * 60 + (mi || 0) }; })
-      .filter((x) => x.at <= nowMin)
-      .sort((a, b) => b.at - a.at);
-    if (!passed.length) return null;
-    const last = passed[0];
-    const lastCheck = lastCheckAt ? new Date(lastCheckAt) : null;
-    const sameDay = lastCheck && lastCheck.toDateString() === now.toDateString();
-    const checkMin = sameDay ? lastCheck!.getHours() * 60 + lastCheck!.getMinutes() : -1;
-    if (checkMin >= last.at) return null;
-    return last.t;
-  })();
-
-  // the next check-in still to come today
-  const nextCheckin = (() => {
-    if (!checkins?.enabled || !checkins.times.length) return '';
-    const now = new Date();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    const upcoming = checkins.times
-      .map((t) => { const [h, mi] = t.split(':').map(Number); return { t, at: h * 60 + (mi || 0) }; })
-      .filter((x) => x.at > nowMin)
-      .sort((a, b) => a.at - b.at);
-    if (!upcoming.length) return '';
-    const h = Math.floor(upcoming[0].at / 60);
-    return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'الصبح' : h < 17 ? 'الظهر' : h < 20 ? 'العصر' : 'بالليل'}`;
-  })();
-
-  // gap between food and a dose
   const gapWarning = (() => {
     const lastEat = food.filter((f) => f.kind === 'food').slice(-1)[0];
     if (!lastEat || !meds.length) return '';
@@ -111,102 +102,85 @@ export function PatientHome({ variant, meds = [], choices = {}, onChoice, onRepo
     return `فيه دوا (${dueSoon.name}) قريب، والفاصل اللي اخترته بين الأكل والدوا ${gapMinutes} دقيقة. راجع الدكتور لو الدوا لازم يتاخد على معدة فاضية.`;
   })();
 
-  const name = (patientName ?? '').trim();
-  const cards = interactionCards(meds);
-  // The tiles above the cards must do something when pressed: the first two open the list
-  // they name, and the two that are not built yet say so instead of doing nothing.
-  const scrollRef = useRef<ScrollView>(null);
-  const medsY = useRef(0);
-  const openMeds = () => {
-    if (!meds.length) {
-      onAddMed?.();
-      return;
-    }
-    scrollRef.current?.scrollTo({ y: Math.max(0, medsY.current - 8), animated: true });
-  };
-  const { height } = useWindowDimensions();
-  // The design's minimal home grows both buttons so they fill the screen.
-  // Derive the height from the viewport so that stays true on any phone height.
-  const bigH = Math.max(140, Math.min(200, Math.round((height - 600) / 2)));
-  const lastCheck = lastCheckAt ? clockLabel(new Date(lastCheckAt)) : 'لسه ما قلتش';
-
-  const checkCard = (compact: boolean) => (
-    <Card style={{ marginTop: compact ? 8 : 14, paddingHorizontal: 16, paddingTop: compact ? 10 : 16, paddingBottom: compact ? 9 : 14 }}>
+  const checkCard = (
+    <Card style={{ marginTop: 10, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 }}>
       <View style={s.checkRow}>
         <View>
           <Text style={s.k}>آخر مرة قلت «أنا كويس»</Text>
           <View style={s.vRow}>
-            {lastCheckAt ? <Icon name="check" size={19} color={C.green} sw={3.2} /> : null}
+            {lastCheckAt ? <Icon name="check" size={18} color={C.green} sw={3.2} /> : null}
             <Text style={[s.v, { color: lastCheckAt ? C.green : C.sub }]}>{lastCheck}</Text>
           </View>
         </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={[s.k, { textAlign: 'left' }]}>{compact ? 'الفحص الجاي' : 'السؤال الجاي'}</Text>
-          <Text style={[s.v, { textAlign: 'left', color: nextCheckin ? C.green : C.sub, fontSize: 16 }]}>{nextCheckin || 'مش متحدد'}</Text>
-        </View>
+        <Pressable onPress={() => onReport('check')} style={s.reportChip}>
+          <Icon name="doc" size={14} color={C.green} sw={2.2} />
+          <Text style={s.reportChipText}>تقرير</Text>
+        </Pressable>
       </View>
+      <Pressable onPress={onEditCheckins} style={s.checkinRow}>
+        <Text style={s.checkinText}>
+          مواعيد الفحص ووقت النوم{checkins.enabled ? ` · ${checkins.times.map(timeLabel).join(' · ')}` : ' · مقفول'}
+        </Text>
+      </Pressable>
     </Card>
-  );
-
-  const header = (
-    <PatientHeader
-      initial={name ? name.charAt(0) : 'أ'}
-      greeting={name ? greetingLabel() : 'أهلاً بيك'}
-      name={name}
-      date={todayLabel()}
-      onAvatarLongPress={onFollower}
-    />
   );
 
   if (variant === 'min') {
     return (
-      <Screen scroll={false}>
+      <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }}>
         <StatusBarRow />
-        {header}
-        {checkCard(false)}
-        <View style={{ flex: 1 }} />
-        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={bigH} labelSize={40} onPress={() => onCheckIn?.('ok')} />
+        <PatientHeader
+          initial={name ? name.charAt(0) : 'أ'}
+          greeting={name ? greetingLabel() : 'أهلاً بيك'}
+          name={name}
+          date={todayLabel()}
+          onAvatarLongPress={onFollowers}
+        />
+        {checkCard}
+        <View style={{ height: 16 }} />
+        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={150} labelSize={38} onPress={() => onAnswerCheckin('ok')} />
         <View style={{ height: 12 }} />
-        <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={bigH} labelSize={40} onPress={() => onUnwell?.()} />
+        <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={150} labelSize={38} onPress={onUnwell} />
         <View style={{ height: 12 }} />
-        <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={96} labelSize={28} onPress={() => onSos?.()} />
-        <Hint style={{ marginTop: 10 }}>مفيش حاجة تانية. إحنا بس بنطمن عليك</Hint>
-      </Screen>
+        <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={96} labelSize={28} onPress={onSos} />
+      </ScrollView>
     );
   }
 
   return (
-    <Screen scrollRef={scrollRef}>
+    <ScrollView ref={scrollRef} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 28 }}>
       <StatusBarRow />
-      {header}
-      {checkCard(true)}
-      {missedCheckin ? (
-        <Pressable onPress={onEditCheckins} style={s.warnCard}>
-          <Text style={s.warnTitle}>فاتك فحص الساعة {missedCheckin}</Text>
-          <Text style={s.warnBody}>لسه مسجلتش «أنا كويس» من وقتها. اضغط هنا لو عايز تغيّر المواعيد.</Text>
+      <PatientHeader
+        initial={name ? name.charAt(0) : 'أ'}
+        greeting={name ? greetingLabel() : 'أهلاً بيك'}
+        name={name}
+        date={todayLabel()}
+        onAvatarLongPress={onFollowers}
+      />
+
+      {checkCard}
+
+      {checkinDue ? (
+        <Pressable onPress={() => onAnswerCheckin('ok')} style={s.dueCard}>
+          <Text style={s.dueTitle}>إنت كويس؟</Text>
+          <Text style={s.dueBody}>دوس «أنا كويس» أو «أنا تعبان» عشان نطمن عليك ونطمّن اللي بيتابعك.</Text>
         </Pressable>
       ) : null}
+
       {gapWarning ? (
         <View style={s.warnCard}>
           <Text style={s.warnTitle}>فاصل الأكل والدوا</Text>
           <Text style={s.warnBody}>{gapWarning}</Text>
         </View>
       ) : null}
-      <Pressable onPress={onEditCheckins} style={s.checkinRow}>
-        <Text style={s.checkinText}>
-          مواعيد الفحص ووقت النوم{checkins?.enabled ? ` · ${checkins.times.length} مواعيد` : ' · مقفول'}
-        </Text>
-      </Pressable>
 
-      <View style={{ marginTop: 9 }}>
-        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={136} onPress={() => onCheckIn?.('ok')} />
-      </View>
-      <View style={{ marginTop: 9 }}>
-        <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={136} onPress={() => onUnwell?.()} />
-      </View>
-      <View style={{ marginTop: 9 }}>
-        <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={78} onPress={() => onSos?.()} />
-      </View>
+      <CheckinBlink due={!!checkinDue}>
+        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={132} onPress={() => onAnswerCheckin('ok')} />
+      </CheckinBlink>
+      <View style={{ height: 9 }} />
+      <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={132} onPress={onUnwell} />
+      <View style={{ height: 9 }} />
+      <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={78} onPress={onSos} />
 
       <Pressable onPress={onEditContact} style={[s.contact, !contactName && s.contactOff]}>
         <Icon name={contactName ? 'phone' : 'alert'} size={15} color={contactName ? C.sub : C.amber} sw={2.2} />
@@ -221,89 +195,143 @@ export function PatientHome({ variant, meds = [], choices = {}, onChoice, onRepo
       </Pressable>
 
       <View style={s.tiles}>
-        <Pressable onPress={openMeds} style={s.tileWrap}>
-          <Tile icon="pill" label="أدوية" tint={C.greenTint} color={C.green} />
+        <Pressable onPress={onFollowers} style={s.tileWrap}>
+          <Tile icon="users" label="المتابعين" tint={C.greenTint} color={C.green} />
         </Pressable>
-        <Pressable onPress={onAddFood} style={s.tileWrap}>
-          <Tile icon="food" label="أكل وشرب" tint="#FDF1DE" color={C.amber} />
+        <Pressable onPress={onProfile} style={s.tileWrap}>
+          <Tile icon="doc" label="بياناتي" tint="#F1F3EE" color={C.onLight} />
         </Pressable>
-        <Pressable onPress={onReport} style={s.tileWrap}>
-          <Tile icon="doc" label="تقرير" tint="#F1F3EE" color={C.onLight} />
+      </View>
+      <View style={[s.tiles, { marginTop: 8 }]}>
+        <Pressable onPress={onScans} style={s.tileWrap}>
+          <Tile icon="scan" label="الأشعة والتحاليل" tint="#E7F1F8" color="#2C6E9B" />
+        </Pressable>
+        <Pressable onPress={() => onReport('all')} style={s.tileWrap}>
+          <Tile icon="doc" label="الفحص اليومي" tint={C.greenTint} color={C.green} />
         </Pressable>
       </View>
 
+      {/* the four readings */}
+      <View style={{ marginTop: 12 }}>
+        <SectionTitle right={<Pressable onPress={() => onReport('all')}><Text style={s.smallLink}>تقرير</Text></Pressable>}>
+          القراءات
+        </SectionTitle>
+        <ReadingTiles readings={readings} muted={mutedAlerts} onOpen={onOpenReading} onStop={onStopAlert} />
+      </View>
 
+      {/* medicines */}
       <View onLayout={(e) => { medsY.current = e.nativeEvent.layout.y; }}>
-      <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}>
-        <SectionTitle right={<Chip label={todayLabel()} />}>أدوية اليوم</SectionTitle>
-        {meds.length === 0 ? (
-          <Text style={s.empty}>مفيش أدوية مضافة لسه. اضغط «ضيف دوا» تحت واكتب الدوا من الروشتة.</Text>
-        ) : null}
-        {meds.map((m) => {
-          const w = cards.find((c) => c.medId === m.id);
-          return (
-            <View key={m.id}>
-              <MedRow
-                name={m.name}
-                when={m.when}
-                taken={m.taken}
-                remaining={m.remaining}
-                daysLeft={daysLeft(m)}
-                runningOut={isRunningOut(m)}
-                lamps={lampsFor(m)}
-                onPress={() => onMedPress?.(m)}
-              />
-              {w ? (
-                <InteractionCard
-                  text={w.text}
-                  choice={choices[m.id]}
-                  onContinue={() => onChoice?.(m.id, 'continuing')}
-                  onAsk={() => onChoice?.(m.id, 'willAsk')}
+        <Card style={{ marginTop: 12, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 4 }}>
+          <SectionTitle right={<Pressable onPress={() => onReport('meds')}><Text style={s.smallLink}>تقرير</Text></Pressable>}>
+            أدوية اليوم
+          </SectionTitle>
+          {meds.length === 0 ? (
+            <Text style={s.empty}>مفيش أدوية مضافة لسه. اضغط «ضيف دوا» تحت واكتب الدوا من الروشتة.</Text>
+          ) : null}
+          {meds.map((m) => {
+            const w = cards.find((c) => c.medId === m.id);
+            return (
+              <View key={m.id}>
+                <MedRow
+                  name={m.name}
+                  when={m.when}
+                  taken={m.taken}
+                  remaining={m.remaining}
+                  daysLeft={daysLeft(m)}
+                  runningOut={isRunningOut(m)}
+                  lamps={lampsFor(m)}
+                  onPress={() => onMedPress(m)}
                 />
-              ) : null}
-            </View>
-          );
-        })}
-        <AddRow label={meds.length === 0 ? 'ضيف أول دوا' : 'ضيف دوا'} onPress={onAddMed} />
-      </Card>
+                {!!(m.times && m.times.length) && (
+                  <Text style={s.medTimes}>{m.times.map(timeLabel).join(' · ')}</Text>
+                )}
+                {w ? (
+                  <InteractionCard
+                    text={w.text}
+                    choice={choices[m.id]}
+                    onContinue={() => onChoice?.(m.id, 'continuing')}
+                    onAsk={() => onChoice?.(m.id, 'willAsk')}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+          <AddRow label={meds.length === 0 ? 'ضيف أول دوا' : 'ضيف دوا'} onPress={onAddMed} />
+        </Card>
       </View>
 
-      <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 12 }}>
-        <SectionTitle right={<Chip label="النهارده" kind="g" />}>الأكل والشرب</SectionTitle>
+      {/* food */}
+      <Card style={{ marginTop: 10, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 12 }}>
+        <SectionTitle right={<Pressable onPress={() => onReport('food')}><Text style={s.smallLink}>تقرير</Text></Pressable>}>
+          الأكل
+        </SectionTitle>
         <View style={s.foodRow}>
-          <View style={s.foodBox}>
-            <View style={s.foodHead}>
-              <Icon name="food" size={14} color={C.green} sw={2.2} />
-              <Text style={s.foodLabel}>الأكل</Text>
-            </View>
-            <Text style={s.foodValue}>{lastFood || 'مفيش تسجيل'}</Text>
-          </View>
-          <View style={s.foodBox}>
-            <View style={s.foodHead}>
-              <Icon name="cup" size={14} color={C.blue} sw={2.2} />
-              <Text style={s.foodLabel}>الشرب</Text>
-            </View>
-            <Text style={s.foodValue}>{lastDrink || 'مفيش تسجيل'}</Text>
-          </View>
+          <Text style={s.foodValue}>{lastOf('food')?.text || 'مفيش تسجيل'}</Text>
+          <Pressable onPress={() => onEditTimes('food')} style={s.timesBtn}>
+            <Icon name="clock" size={14} color={C.green} sw={2.2} />
+            <Text style={s.timesText}>{foodTimes.map(timeLabel).join(' · ') || 'مواعيد'}</Text>
+          </Pressable>
         </View>
-        <AddRow label="سجّل أكل أو شرب" onPress={onAddFood} />
+        <AddRow label="سجّل أكل" onPress={() => onAddFood('food')} />
       </Card>
 
-      <Card style={{ marginTop: 9, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 12 }}>
-        <SectionTitle right={<Chip label={readings.length ? `${readings.length} قراءات` : 'مفيش'} kind={readings.length ? 'g' : 'n'} />}>آخر القراءات</SectionTitle>
-        {readings.length === 0 ? (
-          <Text style={s.empty}>مفيش قراءات مسجلة لسه.</Text>
-        ) : (
-          <View style={s.readGrid}>
-            {readings.map((r) => (
-              <ReadingTile key={r.label} label={r.label} value={r.value} unit={r.unit} at={r.at} icon={r.icon} color={r.color} />
-            ))}
-          </View>
-        )}
-        <AddRow label="سجّل قراءة" onPress={onAddReading} />
+      {/* water */}
+      <Card style={{ marginTop: 10, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 12 }}>
+        <SectionTitle right={<Pressable onPress={() => onReport('water')}><Text style={s.smallLink}>تقرير</Text></Pressable>}>
+          الشرب
+        </SectionTitle>
+        <View style={s.foodRow}>
+          <Text style={s.foodValue}>{lastOf('drink')?.text || 'مفيش تسجيل'}</Text>
+          <Pressable onPress={() => onEditTimes('drink')} style={s.timesBtn}>
+            <Icon name="clock" size={14} color={C.green} sw={2.2} />
+            <Text style={s.timesText}>{drinkTimes.map(timeLabel).join(' · ') || 'مواعيد'}</Text>
+          </Pressable>
+        </View>
+        <AddRow label="سجّل شرب" onPress={() => onAddFood('drink')} />
       </Card>
+
       <View style={{ height: 10 }} />
-    </Screen>
+    </ScrollView>
+  );
+}
+
+/** The «أنا كويس» tile blinks while a scheduled check-in is waiting for an answer. */
+function CheckinBlink({ due, children }: { due: boolean; children: React.ReactNode }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!due) {
+      pulse.stopAnimation();
+      pulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: false }),
+        Animated.timing(pulse, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [due, pulse]);
+  return (
+    <View style={{ marginTop: 9 }}>
+      {children}
+      {due ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { borderRadius: 18, borderWidth: 4, borderColor: '#B3261E', opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.15, 1] }) }]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function Tile({ icon, label, tint, color }: { icon: any; label: string; tint: string; color: string }) {
+  return (
+    <View style={[s.tile, { backgroundColor: tint }]}>
+      <Icon name={icon} size={20} color={color} sw={2.2} />
+      <Text style={[s.tileLabel, { color }]} numberOfLines={1}>{label}</Text>
+    </View>
   );
 }
 
@@ -312,28 +340,30 @@ const s = StyleSheet.create({
   k: { fontSize: T.label, fontWeight: '600', color: C.sub, fontFamily: FONT, textAlign: 'right' },
   vRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 1 },
   v: { fontSize: T.cardValue, fontWeight: '800', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  tiles: { flexDirection: 'row-reverse', gap: 7, marginTop: 9 },
-  tileWrap: { flex: 1 },
-  soonCard: { marginTop: 9, backgroundColor: C.tileBg, borderRadius: 14, borderWidth: 1.5, borderColor: C.divider, padding: 12 },
-  soonTitle: { fontSize: 14.5, fontWeight: '800', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  soonBody: { fontSize: 13, color: C.sub, fontFamily: FONT, textAlign: 'right', marginTop: 4, lineHeight: 20 },
-  soonClose: { marginTop: 10, alignSelf: 'flex-end', paddingVertical: 6, paddingHorizontal: 14, borderRadius: 10, backgroundColor: '#fff' },
-  soonCloseText: { fontSize: 13.5, fontWeight: '800', color: C.green, fontFamily: FONT },
-  foodRow: { flexDirection: 'row-reverse', gap: 8, marginTop: 10 },
-  foodBox: { flex: 1, backgroundColor: C.tileBg, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 11 },
-  foodHead: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6 },
-  foodLabel: { fontSize: 12, fontWeight: '800', color: C.sub, fontFamily: FONT },
-  foodValue: { fontSize: 15, fontWeight: '800', color: C.sub, fontFamily: FONT, marginTop: 5, textAlign: 'right' },
-  readGrid: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, marginTop: 10, justifyContent: 'space-between' },
-  contact: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10, paddingVertical: 6 },
-  contactOff: { backgroundColor: C.amberBg, borderWidth: 1, borderColor: C.amberBorder, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 12 },
+  reportChip: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, paddingHorizontal: 12, height: 34, borderRadius: 10, backgroundColor: C.greenTint },
+  reportChipText: { fontFamily: FONT, fontSize: 13, fontWeight: '800', color: C.green },
+  checkinRow: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.divider },
+  checkinText: { fontFamily: FONT, fontSize: 13.5, color: C.sub, textAlign: 'right', fontWeight: '700' },
+  dueCard: { marginTop: 9, backgroundColor: '#FFF4E0', borderRadius: 14, borderWidth: 1.5, borderColor: '#F3D9A6', padding: 14 },
+  dueTitle: { fontFamily: FONT, fontSize: 17, fontWeight: '800', color: '#8A5A00', textAlign: 'right' },
+  dueBody: { fontFamily: FONT, fontSize: 13.5, color: '#8A5A00', textAlign: 'right', marginTop: 4, lineHeight: 21 },
   warnCard: { marginTop: 9, backgroundColor: '#FFF4E0', borderRadius: 14, borderWidth: 1.5, borderColor: '#F3D9A6', padding: 12 },
-  warnTitle: { fontSize: 14.5, fontWeight: '800', color: C.amber, fontFamily: FONT, textAlign: 'right' },
-  warnBody: { fontSize: 13, color: C.onLight, fontFamily: FONT, textAlign: 'right', marginTop: 4, lineHeight: 20 },
-  checkinRow: { marginTop: 9, alignItems: 'center' },
-  checkinText: { fontSize: 13, fontWeight: '700', color: C.sub, fontFamily: FONT, textDecorationLine: 'underline' },
-  contactText: { fontFamily: FONT, fontSize: 12.5, fontWeight: '800', color: C.sub },
-  testRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4 },
-  testText: { fontFamily: FONT, fontSize: 12.5, fontWeight: '800', color: C.green },
-  empty: { fontSize: 13.5, fontWeight: '700', color: C.sub, fontFamily: FONT, textAlign: 'right', lineHeight: 21, marginTop: 10, marginBottom: 6 },
+  warnTitle: { fontFamily: FONT, fontSize: 14.5, fontWeight: '800', color: '#8A5A00', textAlign: 'right' },
+  warnBody: { fontFamily: FONT, fontSize: 13, color: '#8A5A00', textAlign: 'right', marginTop: 4, lineHeight: 20 },
+  contact: { marginTop: 10, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8 },
+  contactOff: { backgroundColor: '#FFF4E0', borderRadius: 12 },
+  contactText: { fontFamily: FONT, fontSize: 13, fontWeight: '700', color: C.sub, textAlign: 'center' },
+  testRow: { marginTop: 4, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8 },
+  testText: { fontFamily: FONT, fontSize: 13.5, fontWeight: '700', color: C.green },
+  tiles: { flexDirection: 'row-reverse', gap: 8, marginTop: 10 },
+  tileWrap: { flex: 1 },
+  tile: { borderRadius: 16, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderColor: C.divider },
+  tileLabel: { fontFamily: FONT, fontSize: 13.5, fontWeight: '800' },
+  smallLink: { fontFamily: FONT, fontSize: 12.5, fontWeight: '800', color: C.green },
+  empty: { fontFamily: FONT, fontSize: 13.5, color: C.sub, textAlign: 'right', marginTop: 8, lineHeight: 21 },
+  medTimes: { fontFamily: FONT, fontSize: 12.5, color: C.green, textAlign: 'right', marginTop: -4, marginBottom: 6, fontWeight: '700' },
+  foodRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 10 },
+  foodValue: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'right', flex: 1 },
+  timesBtn: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: 9, backgroundColor: C.greenTint, maxWidth: '62%' },
+  timesText: { fontFamily: FONT, fontSize: 11.5, fontWeight: '700', color: C.green },
 });
