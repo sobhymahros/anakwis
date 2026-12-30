@@ -96,12 +96,28 @@ def scroll_up(times=1):
     time.sleep(0.9)
 
 
-def tap(needle, wait=1.4, exact=False, scroll=False):
-    n = find(needle, exact)
+def best_match(needle, exact=False):
+    """The shortest matching node wins, and a clickable one beats a plain label:
+    «أنا كويس» must hit the button, not the sentence «آخر مرة قلت «أنا كويس»»."""
+    hits = []
+    for n in nodes():
+        t = label(n)
+        if not t:
+            continue
+        if (t == needle) if exact else (needle in t):
+            hits.append(n)
+    if not hits:
+        return None
+    hits.sort(key=lambda n: (0 if n["clickable"] else 1, 0 if label(n) == needle else 1, len(label(n))))
+    return hits[0]
+
+
+def tap(needle, wait=1.4, exact=False, scroll=True):
+    n = best_match(needle, exact)
     if n is None and scroll:
-        for _ in range(4):
+        for _ in range(5):
             scroll_down()
-            n = find(needle, exact)
+            n = best_match(needle, exact)
             if n:
                 break
     if n is None:
