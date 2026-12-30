@@ -4,6 +4,7 @@ import { C, FONT, shadow } from '../theme';
 import { Icon } from '../icons';
 import type { Reading } from '../data/sample';
 import { READING_DEFS, READING_ORDER, kindOf, readingIsOut, type ReadingKind } from '../data/readings';
+import { clockLabel, dateLabel } from '../dates';
 
 /**
  * The four readings, two by two, on the home screen.
@@ -103,7 +104,7 @@ function Tile({
         {reading ? reading.value : '—'}
       </Text>
       <Text style={[s.meta, out && { color: '#FFE3DE' }]} numberOfLines={1}>
-        {reading ? `${reading.at}` : def.normal}
+        {reading ? whenLabel(reading.at) : def.normal}
       </Text>
       {out ? (
         <View style={s.badge}>
@@ -112,6 +113,14 @@ function Tile({
       ) : null}
     </Pressable>
   );
+}
+
+/** «٢:١٧ بعد الظهر» today, «30 ديسمبر · ٢:١٧ بعد الظهر» before that. */
+function whenLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay ? clockLabel(d) : `${dateLabel(d)} · ${clockLabel(d)}`;
 }
 
 const s = StyleSheet.create({

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { C, FONT, shadow } from '../theme';
 import { Icon } from '../icons';
 import { Screen, DetailHeader, Card, Hint, PrimaryButton } from '../components/ui';
@@ -24,11 +25,29 @@ export function waLink(phone: string, text: string): string {
 
 export function FollowerInvite({ follower, snapshotKey }: { follower: Follower; snapshotKey: string }) {
   const message = inviteMessage(APP_URL, follower.code || '', snapshotKey);
+  const [copied, setCopied] = useState(false);
   return (
-    <Pressable onPress={() => Linking.openURL(waLink(follower.phone, message)).catch(() => {})} style={s.wa}>
-      <Icon name="whats" size={18} color="#fff" sw={2.2} />
-      <Text style={s.waText}>ابعت الدعوة على واتساب</Text>
-    </Pressable>
+    <View>
+      <Pressable onPress={() => Linking.openURL(waLink(follower.phone, message)).catch(() => {})} style={s.wa}>
+        <Icon name="whats" size={18} color="#fff" sw={2.2} />
+        <Text style={s.waText}>ابعت الدعوة على واتساب</Text>
+      </Pressable>
+      <View style={s.msgBox}>
+        <Text style={s.msgText} numberOfLines={3}>{message}</Text>
+        <Pressable
+          onPress={async () => {
+            try {
+              await Clipboard.setStringAsync(message);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2500);
+            } catch {}
+          }}
+          style={s.copyBtn}
+        >
+          <Text style={s.copyText}>{copied ? 'اتنسخت ✓' : 'انسخ الرسالة'}</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -198,6 +217,10 @@ const s = StyleSheet.create({
   wa: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 14, backgroundColor: '#25D366' },
   waText: { fontFamily: FONT, fontSize: 15, fontWeight: '800', color: '#fff' },
   code: { fontFamily: FONT, fontSize: 13, color: C.sub, textAlign: 'center', marginTop: 6 },
+  msgBox: { marginTop: 8, backgroundColor: C.tileBg, borderRadius: 12, padding: 10 },
+  msgText: { fontFamily: FONT, fontSize: 11.5, color: C.sub, textAlign: 'left', lineHeight: 18 },
+  copyBtn: { marginTop: 6, alignSelf: 'flex-end', paddingHorizontal: 12, height: 30, borderRadius: 9, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  copyText: { fontFamily: FONT, fontSize: 12, fontWeight: '800', color: C.green },
   make: { marginTop: 10, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6, height: 46, borderRadius: 14, borderWidth: 1.5, borderColor: C.green, borderStyle: 'dashed' },
   makeText: { fontFamily: FONT, fontSize: 14.5, fontWeight: '800', color: C.green },
   add: { marginTop: 12, flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 8, height: 54, borderRadius: 16, backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.divider },

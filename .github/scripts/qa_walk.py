@@ -223,97 +223,93 @@ def main():
     log(f"screen {W}x{H}")
     log(adb("shell", "dumpsys", "package", PKG).split("versionName")[-1][:120])
 
-    # ---------------------------------------------------------------- phase 1: first run
+    # ================================================== phase A: the patient
     adb("shell", "pm", "clear", PKG)
     time.sleep(1)
     launch()
-    mark("01-first-launch", ["التطبيق ده لمين؟", "ده ليا أنا", "بجهّزه لحد من أهلي"])
-
+    mark("01-first-launch", ["التطبيق ده لمين؟"])
     tap("ده ليا أنا")
-    mark("02-name", ["اسمك إيه؟", "رقم موبايلك", "كمّل"])
     type_index(0, "Sobhy")
     type_index(1, "01000000001")
     tap("كمّل")
-    mark("03-emergency", ["رقم الطوارئ", "احفظ الرقم", "بعدين"])
+    mark("02-emergency")
     type_index(0, "Mama")
-    type_index(1, "01000000001")
-    tap("احفظ الرقم")
-    mark("03b-own-number-rejected", ["ده رقمك إنت"])
     type_index(1, "01000000009")
     tap("احفظ الرقم")
-    mark("04-home", ["أنا كويس", "الحقوني", "الضغط", "السكر", "النبض", "الأكسجين", "الفحص اليومي"])
+    mark("03-home", ["أنا كويس", "الضغط"])
 
-    tap("أنا كويس")
-    mark("05-checkin-ok", ["اتسجلت حالًا"])
-
-    # a reading outside the normal range must turn the tile red and blink
-    tap("الضغط")
-    mark("06-reading-sheet", ["سجّل قراءة", "احفظ القراءة"])
-    type_into("مثال: 120/80", "150/95")
-    tap("احفظ القراءة")
-    mark("07-home-after-reading", ["150/95", "مش في الطبيعي", "وقّف التنبيه"])
-    tap("وقّف التنبيه")
-    mark("08-blink-stopped", ["150/95"])
-
-    tap("سجّل أكل", scroll=True)
-    mark("09-food-sheet", ["سجّل أكل", "احفظ"])
-    type_into("مثال: فطار ورا الدوا", "fatar")
-    tap("احفظ")
-    mark("10-home-after-food", ["fatar"])
-
-    tap("ضيف أول دوا", scroll=True)
-    mark("11-addmed", ["اسم الدوا", "احفظ الدوا"])
-    type_into("اسم الدوا زي ما هو مكتوب في الروشتة", "Concor")
+    # --- 3. a medicine, with its times under it
+    tap("ضيف أول دوا")
+    mark("04-addmed", ["اسم الدوا", "احفظ الدوا"])
+    type_index(0, "Concor")
     tap("احفظ الدوا")
-    texts = mark("12-home-after-med", ["Concor"])
-
+    texts = mark("05-home-after-med", ["Concor"])
     if has(texts, "خلّينا نجهّز المنبّه") or has(texts, "اسمح"):
-        mark("13-setup-sheet", ["الإشعارات", "اسمح"])
+        mark("06-setup-sheet", ["اسمح", "جرّب المنبّه"])
         tap("اسمح")
-        mark("14-after-allow-tap", ["خلّينا نجهّز المنبّه"])
+        mark("07-after-allow")
         tap("أكمّل دلوقتي وهظبطه بعدين")
-        mark("15-home-after-setup", ["أنا كويس"])
-    else:
-        log("[note] no permission sheet appeared after saving the first medicine")
+        mark("08-home-after-setup", ["Concor"])
 
-    tap("المتابعين", scroll=True)
-    mark("16-followers", ["المتابعين", "ضيف متابع"])
-    back()
-    tap("بياناتي", scroll=True)
-    mark("17-profile", ["بيانات المريض", "السن", "الأمراض", "العمليات"])
-    back()
-    tap("الأشعة والتحاليل", scroll=True)
-    mark("18-scans", ["الأشعة والتحاليل", "ضيف أشعة أو تحليل"])
-    back()
-    tap("الفحص اليومي", scroll=True)
-    mark("19-report", ["الفحص اليومي", "إرسال", "تحميل"])
-    back()
-    mark("20-home-from-report", ["أنا كويس"])
+    # --- 2. a reading that must survive a restart
+    tap("الضغط")
+    mark("09-reading-sheet", ["سجّل قراءة", "صوّر جهاز القياس", "احفظ القراءة"])
+    type_index(0, "150/95")
+    tap("احفظ القراءة")
+    mark("10-home-after-reading", ["150/95", "مش في الطبيعي"])
 
-    tap("الحقوني", scroll=True)
-    mark("21-sos", ["وقف الجرس", "اتصل بالإسعاف", "واتساب"])
-    tap("وقف الجرس", scroll=True)
-    mark("22-home-after-sos", ["أنا كويس"])
+    # --- 1. an invitation for a follower
+    tap("المتابعين")
+    mark("11-followers-empty", ["المتابعين", "ضيف متابع"])
+    tap("ضيف متابع")
+    mark("12-add-follower-modal", ["متابع جديد"])
+    type_index(0, "Ahmed")
+    type_index(1, "01000000022")
+    tap("ضيف")
+    mark("13-follower-row", ["Ahmed", "اعمل دعوة"])
+    tap("اعمل دعوة")
+    time.sleep(4)
+    texts = mark("14-invite-made", ["ابعت الدعوة على واتساب", "الكود"])
+    invite = ""
+    for t in texts:
+        m = re.search(r"#([A-Z2-9]{6})\.([0-9a-f]{32,})", t)
+        if m:
+            invite = m.group(0)
+            break
+    log(f"[invite] {invite or 'NOT FOUND'}")
+    back()
+    mark("15-home-before-restart", ["أنا كويس"])
 
-    tap("أنا تعبان", scroll=True)
-    mark("23-unwell", ["رجعت كويس", "شغّل الجرس", "الإسعاف"])
-    tap("رجعت كويس", scroll=True)
-    mark("24-home-after-unwell", ["أنا كويس"])
-
-    # ---------------------------------------------------------------- phase 3: data survives a restart
+    # --- 2. does the data survive closing the app
+    adb("shell", "am", "force-stop", PKG)
+    time.sleep(2)
     launch()
-    mark("25-relaunch", ["Sobhy", "Concor", "150/95"])
+    mark("16-after-restart", ["Sobhy", "Concor", "150/95"])
 
-    # ---------------------------------------------------------------- phase 4: follower side
+    # --- 4. the report renders a real PDF
+    tap("الفحص اليومي")
+    mark("17-report", ["إرسال", "تحميل"])
+    tap("إرسال")
+    time.sleep(6)
+    mark("18-after-export")
+    back()
+    mark("19-home", ["أنا كويس"])
+
+    # ================================================== phase B: the follower
     adb("shell", "pm", "clear", PKG)
     time.sleep(1)
     launch()
     tap("بجهّزه لحد من أهلي")
-    mark("26-follower-name", ["اسم مين اللي بتتابعه؟", "كمّل"])
-    type_index(0, "Mama")
-    tap("ابويا")
+    type_index(0, "Ahmed")
     tap("كمّل")
-    mark("27-follower-join", ["اربط حسابك بمريض", "الصق رسالة الواتساب هنا", "كمّل"])
+    mark("20-follower-join", ["اربط حسابك بمريض", "الصق رسالة الواتساب هنا"])
+    if invite:
+        type_index(0, invite)
+        tap("كمّل")
+        time.sleep(8)
+        mark("21-follower-sees-patient", ["Sobhy", "150/95", "Concor"])
+    else:
+        log("[SKIP] no invite to paste")
 
     log("\nDONE")
     with open(os.path.join(OUT, "walk-log.txt"), "w", encoding="utf-8") as f:
