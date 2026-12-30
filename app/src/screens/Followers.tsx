@@ -55,6 +55,7 @@ export function Followers({
   followers,
   snapshotKey,
   busy,
+  inviteError,
   onBack,
   onAdd,
   onInvite,
@@ -64,6 +65,7 @@ export function Followers({
   followers: Follower[];
   snapshotKey: string;
   busy?: boolean;
+  inviteError?: string;
   onBack: () => void;
   onAdd: (name: string, phone: string) => void;
   onInvite: (id: string) => void;
@@ -123,6 +125,10 @@ export function Followers({
           )}
         </Card>
       ))}
+
+      {inviteError ? (
+        <Text style={s.inviteError}>{inviteError}</Text>
+      ) : null}
 
       {followers.length < MAX_FOLLOWERS ? (
         <Pressable onPress={() => setAdding(true)} style={s.add}>
@@ -206,6 +212,7 @@ export function Followers({
 }
 
 const s = StyleSheet.create({
+  inviteError: { marginTop: 10, color: '#B4231F', fontFamily: FONT, fontSize: 13, textAlign: 'right', lineHeight: 20 },
   lead: { fontFamily: FONT, fontSize: 14.5, color: C.sub, textAlign: 'right', lineHeight: 24 },
   row: { flexDirection: 'row-reverse', alignItems: 'center', gap: 10 },
   avatar: { width: 42, height: 42, borderRadius: 14, backgroundColor: C.greenTint, alignItems: 'center', justifyContent: 'center' },

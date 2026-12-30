@@ -417,12 +417,38 @@ function AppInner() {
     setState((prev) => (prev ? { ...prev, followers: [...prev.followers, f].slice(0, 7) } : prev));
   }, []);
 
-  const inviteFollower = useCallback(async (id: string) => {
+  /* The pairing identity is registered once, when the name is saved, and that
+     failure was swallowed so the app could work offline. The result was a
+     follower screen where «اعمل دعوة» did nothing at all and said nothing.
+     Try once more here, and if it still fails, say so on the screen. */
+  const ensureCloud = useCallback(async () => {
     const s = stateRef.current;
-    if (!s?.cloud) return;
+    if (!s) return undefined;
+    if (s.cloud) return s.cloud;
+    const phone = s.profile?.phone;
+    if (!phone) return undefined;
+    try {
+      const reg = await registerPatient(phone);
+      const cloud = { patientId: reg.patientId, secret: reg.secret, salt: reg.salt, snapshotKey: newSnapshotKey() };
+      setState((prev) => (prev ? { ...prev, cloud } : prev));
+      return cloud;
+    } catch {
+      return undefined;
+    }
+  }, []);
+
+  const [inviteError, setInviteError] = useState('');
+
+  const inviteFollower = useCallback(async (id: string) => {
+    setInviteError('');
     setBusy(true);
     try {
-      const inv = await createInvite(s.cloud.patientId, s.cloud.secret);
+      const cloud = await ensureCloud();
+      if (!cloud) {
+        setInviteError('مش قادرين نوصل بالسيرفر. اتأكد من النت وجرّب تاني.');
+        return;
+      }
+      const inv = await createInvite(cloud.patientId, cloud.secret);
       setState((prev) =>
         prev
           ? {
@@ -434,10 +460,11 @@ function AppInner() {
           : prev,
       );
     } catch {
-      /* leave the row as it was; the person can press again */
+      setInviteError('السيرفر ما ردّش. جرّب تاني بعد شوية.');
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-  }, []);
+  }, [ensureCloud]);
 
   const removeFollower = useCallback(async (id: string) => {
     const s = stateRef.current;
@@ -605,6 +632,7 @@ function AppInner() {
           followers={state.followers}
           snapshotKey={state.cloud?.snapshotKey || ''}
           busy={busy}
+          inviteError={inviteError}
           onBack={() => setScreen('home')}
           onAdd={addFollower}
           onInvite={inviteFollower}
