@@ -1,9 +1,11 @@
 name: QA mode walk
 
 # One check per run, each in its own emulator from a fresh install, so a problem
-# in one cannot block the other three. The pdf mode builds a debug-signed copy of
-# the same code so the rendered PDF can be read straight out of app storage; the
-# release build he gets is untouched.
+# in one cannot block the other three. Every mode installs the same release APK
+# he gets. A debug-signed copy was tried for the pdf check and is not usable: a
+# debug APK does not embed the JS bundle, so it boots into a Metro error screen.
+# The pdf check instead saves through the app's own «تحميل» picker into public
+# Downloads, which the job can pull.
 
 on:
   workflow_dispatch:
@@ -28,31 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        if: github.event.inputs.mode == 'pdf'
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
-      - uses: actions/setup-java@v4
-        if: github.event.inputs.mode == 'pdf'
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Build the debug copy (pdf mode)
-        if: github.event.inputs.mode == 'pdf'
-        working-directory: app
-        run: |
-          npm ci
-          npx expo prebuild --platform android --clean --no-install
-          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
-          mkdir -p "$GITHUB_WORKSPACE/qa"
-          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/qa/app.apk"
-
       - name: Fetch the release APK
-        if: github.event.inputs.mode != 'pdf'
         run: |
           mkdir -p qa
           curl -sSL --retry 3 -o qa/app.apk "${{ github.event.inputs.apk_url }}"
