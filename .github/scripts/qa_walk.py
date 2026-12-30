@@ -122,6 +122,14 @@ def long_press(needle, wait=1.6):
     return True
 
 
+def clear_field():
+    """A field that already has text keeps it: select to the end and delete it all."""
+    adb("shell", "input", "keyevent", "123")  # move to end
+    for _ in range(30):
+        adb("shell", "input", "keyevent", "67")  # delete
+    time.sleep(0.3)
+
+
 def edit_fields():
     return [x for x in nodes() if "EditText" in x["cls"]]
 
@@ -136,6 +144,7 @@ def type_index(index, value):
         return False
     n = fields[index]
     tap_node(n, 0.9)
+    clear_field()
     adb("shell", "input", "text", value.replace(" ", "%s"))
     time.sleep(0.8)
     # the keyboard covers the button underneath it; back closes the keyboard
@@ -153,6 +162,7 @@ def type_into(placeholder, value):
         log(f"[MISS] field {placeholder!r} not on screen")
         return False
     tap_node(n, 0.9)
+    clear_field()
     adb("shell", "input", "text", value.replace(" ", "%s"))
     time.sleep(0.8)
     adb("shell", "input", "keyevent", "4")
