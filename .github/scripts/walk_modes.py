@@ -265,9 +265,18 @@ def walk_join():
         if fields:
             Q.tap_node(fields[0], 1.2)
             Q.paste_clipboard()
+            time.sleep(1.8)
             after = Q.edit_fields()
             got = (after[0]["text"] if after else "") or ""
             Q.log(f"[join] after paste reads {got[:80]!r}")
+            tail = invite.split(".")[-1]
+            if tail in got and not got.rstrip().endswith(tail):
+                # the paste key event also lands as a character; drop it
+                Q.adb("shell", "input", "keyevent", "67")
+                time.sleep(1.0)
+                after = Q.edit_fields()
+                got = (after[0]["text"] if after else "") or ""
+                Q.log(f"[join] after removing the stray character: {got[-24:]!r}")
     Q.tap("كمّل")
     time.sleep(28)  # the claim call has a 15s timeout; give it room before judging
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
