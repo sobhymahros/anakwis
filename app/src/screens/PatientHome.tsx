@@ -4,7 +4,7 @@ import { C, FONT, shadow, T } from '../theme';
 import { Icon } from '../icons';
 import { Card, SectionTitle, Chip, BigButton, MedRow, AddRow, Hint, StatusBarRow, PatientHeader } from '../components/ui';
 import { ReadingTiles } from '../components/ReadingTiles';
-import { daysLeft, isRunningOut, lampsFor, interactionCards, type Med, type Choice, type Reading } from '../data/sample';
+import { daysLeft, isRunningOut, interactionCards, type Med, type Choice, type Reading } from '../data/sample';
 import { InteractionCard } from '../components/InteractionCard';
 import { READING_DEFS, type ReadingKind } from '../data/readings';
 import { clockLabel, dateLabel, greetingLabel, todayLabel } from '../dates';
@@ -239,7 +239,6 @@ export function PatientHome({
                   remaining={m.remaining}
                   daysLeft={daysLeft(m)}
                   runningOut={isRunningOut(m)}
-                  lamps={lampsFor(m)}
                   onPress={() => onMedPress(m)}
                 />
                 {!!(m.times && m.times.length) && (
