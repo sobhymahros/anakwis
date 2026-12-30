@@ -10,6 +10,10 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell svc power stayon true
 adb shell input keyevent 82 || true
+# the emulator keyboard autocorrects what the walk types (a hex key came back as
+# "...BB0 TO TO TRY"), so turn the IMEs off; input text injects without one
+for ime in $(adb shell ime list -s 2>/dev/null | tr -d '\r'); do adb shell ime disable "$ime" || true; done
+adb shell ime list -s > "qa/imes-$MODE.txt" 2>&1 || true
 # the app is not debuggable in the release build; granting here keeps the system
 # prompt out of the walk, and pm clear inside the walk re-grants after wiping
 adb shell pm grant com.anakois.app android.permission.POST_NOTIFICATIONS || true
