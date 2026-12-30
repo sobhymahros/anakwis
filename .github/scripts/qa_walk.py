@@ -122,16 +122,36 @@ def long_press(needle, wait=1.6):
     return True
 
 
+def edit_fields():
+    return [x for x in nodes() if "EditText" in x["cls"]]
+
+
+def type_index(index, value):
+    """Type into the index-th text field on screen. React Native places the
+    placeholder inside the input, so matching by text is unreliable: the fields
+    are counted in order instead."""
+    fields = edit_fields()
+    if len(fields) <= index:
+        log(f"[MISS] no text field at index {index} (found {len(fields)})")
+        return False
+    n = fields[index]
+    tap_node(n, 0.9)
+    adb("shell", "input", "text", value.replace(" ", "%s"))
+    time.sleep(0.8)
+    return True
+
+
 def type_into(placeholder, value):
-    n = find(placeholder)
+    fields = edit_fields()
+    n = next((x for x in fields if placeholder in (x["text"] + " " + x["desc"])), None)
     if n is None:
-        n = next((x for x in nodes() if "EditText" in x["cls"]), None)
+        n = fields[0] if fields else None
     if n is None:
         log(f"[MISS] field {placeholder!r} not on screen")
         return False
-    tap_node(n, 0.7)
+    tap_node(n, 0.9)
     adb("shell", "input", "text", value.replace(" ", "%s"))
-    time.sleep(0.7)
+    time.sleep(0.8)
     return True
 
 
@@ -180,15 +200,15 @@ def main():
 
     tap("ده ليا أنا")
     mark("02-name", ["اسمك إيه؟", "رقم موبايلك", "كمّل"])
-    type_into("اكتب اسمك", "Sobhy")
-    type_into("01xxxxxxxxx", "01000000001")
+    type_index(0, "Sobhy")
+    type_index(1, "01000000001")
     tap("كمّل")
     mark("03-emergency", ["رقم الطوارئ", "احفظ الرقم", "بعدين"])
-    type_into("مثال: محمد ابني", "Mama")
-    type_into("01xxxxxxxxx", "01000000001")
+    type_index(0, "Mama")
+    type_index(1, "01000000001")
     tap("احفظ الرقم")
     mark("03b-own-number-rejected", ["ده رقمك إنت"])
-    type_into("01xxxxxxxxx", "01000000009")
+    type_index(1, "01000000009")
     tap("احفظ الرقم")
     mark("04-home", ["أنا كويس", "الحقوني", "الضغط", "السكر", "النبض", "الأكسجين", "الفحص اليومي"])
 
@@ -259,7 +279,7 @@ def main():
     launch()
     tap("بجهّزه لحد من أهلي")
     mark("26-follower-name", ["اسم مين اللي بتتابعه؟", "كمّل"])
-    type_into("اكتب اسمه", "Mama")
+    type_index(0, "Mama")
     tap("ابويا")
     tap("كمّل")
     mark("27-follower-join", ["اربط حسابك بمريض", "الصق رسالة الواتساب هنا", "كمّل"])
