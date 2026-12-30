@@ -212,17 +212,23 @@ def walk_pdf():
         Q.tap("30 يوم")
         Q.mark("r2-period", ["من"])
     Q.tap("إرسال")
-    time.sleep(8)
-    Q.mark("r3-after-send")
+    time.sleep(10)
+    texts = Q.mark("r3-after-send")
+    for t in texts:
+        if "معرفناش" in t or "اختار واتساب" in t:
+            Q.log(f"[report] note: {t}")
+    Q.mark("r3b-share-sheet")
     Q.dismiss_dialogs(rounds=2)
     Q.back()
     time.sleep(1.5)
     keep_pdfs("send")
     Q.tap("تحميل")
-    time.sleep(5)
+    time.sleep(8)
     Q.dismiss_dialogs(rounds=6)
-    time.sleep(2)
-    Q.mark("r4-after-download")
+    time.sleep(3)
+    # the app reports the outcome in a line under the buttons, below the fold:
+    # «الملف اتحفظ في …» on success, «معرفناش نحفظ الملف» when the render failed
+    expect_scrolled("r4-after-download", ["اتحفظ", "معرفناش"])
     Q.log(Q.adb("shell", "ls", "-l", "/sdcard/Download"))
     keep_pdfs("download")
 
