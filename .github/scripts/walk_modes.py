@@ -284,13 +284,14 @@ def walk_join():
                 after = Q.edit_fields()
                 got = (after[0]["text"] if after else "") or ""
             Q.log(f"[join] after paste reads {got[:80]!r}")
-            if tail in got and not got.rstrip().endswith(tail):
-                # the paste key event also lands as a character; drop it
-                Q.adb("shell", "input", "keyevent", "67")
-                time.sleep(1.0)
-                after = Q.edit_fields()
-                got = (after[0]["text"] if after else "") or ""
-                Q.log(f"[join] after removing the stray character: {got[-24:]!r}")
+            # KEYCODE_PASTE also lands as a character on this field: every
+            # observed paste ended exactly one character longer than the
+            # invitation, which corrupted the code. Drop that character.
+            Q.adb("shell", "input", "keyevent", "67")
+            time.sleep(1.2)
+            after = Q.edit_fields()
+            got = (after[0]["text"] if after else "") or ""
+            Q.log(f"[join] after removing the stray character: {got[-24:]!r}")
     Q.tap("كمّل")
     time.sleep(28)  # the claim call has a 15s timeout; give it room before judging
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
