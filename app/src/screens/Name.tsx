@@ -15,6 +15,7 @@ export function NameScreen({
   role,
   initialName,
   initialRelation,
+  initialPhone,
   onSave,
   onBack,
 }: {
