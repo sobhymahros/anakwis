@@ -68,7 +68,11 @@ function pressurePairs(text: string): string[] {
     for (let j = i + 1; j < Math.min(nums.length, i + 3); j++) {
       const a = Number(nums[i]);
       const b = Number(nums[j]);
-      if (a >= 70 && a <= 240 && b >= 40 && b <= 140 && b < a) out.push(`${a}/${b}`);
+      if (a >= 70 && a <= 240 && b >= 40 && b <= 140 && b < a) {
+        // the two pressure numbers sit next to each other on the display; a
+        // number further away is more likely the pulse printed underneath
+        out.push(j === i + 1 ? `${a}/${b}` : `${a}/${b}~`);
+      }
     }
   }
   return out;
@@ -78,8 +82,9 @@ function score(kind: ReadingKind, candidate: string): number {
   const parsed = parseReading(kind, candidate);
   if (!parsed.ok) return -1;
   if (kind === 'pressure') {
-    const [s, d] = candidate.split('/').map(Number);
-    return 100 - (Math.abs(s - 120) + Math.abs(d - 80)) + (d < s ? 10 : 0);
+    const far = candidate.endsWith('~');
+    const [s, d] = candidate.replace('~', '').split('/').map(Number);
+    return 100 - (Math.abs(s - 120) + Math.abs(d - 80)) + (d < s ? 10 : 0) + (far ? -8 : 6);
   }
   const n = Number(candidate);
   const ideal = kind === 'sugar' ? 95 : kind === 'pulse' ? 78 : 96;
@@ -92,7 +97,7 @@ function best(kind: ReadingKind, candidates: string[]): string | null {
     .map((c) => ({ c, s: score(kind, c) }))
     .filter((x) => x.s >= 0)
     .sort((a, b) => b.s - a.s);
-  return ranked.length ? ranked[0].c : null;
+  return ranked.length ? ranked[0].c.replace('~', '') : null;
 }
 
 /** Runs recognition on a local photo and returns the most likely reading for `kind`. */
