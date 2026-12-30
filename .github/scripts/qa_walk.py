@@ -186,6 +186,39 @@ def type_into(placeholder, value):
     return True
 
 
+def grant_perms():
+    """The walk keeps getting stuck behind the Android runtime prompts: the app is
+    not debuggable, but adb can still grant its declared runtime permissions, and
+    appops covers exact alarms. pm clear resets these, so call it after every clear."""
+    for args in (
+        ["shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS"],
+        ["shell", "pm", "grant", PKG, "android.permission.CAMERA"],
+        ["shell", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow"],
+        ["shell", "appops", "set", PKG, "USE_EXACT_ALARM", "allow"],
+    ):
+        adb(*args)
+    time.sleep(0.5)
+
+
+def dismiss_dialogs(rounds=4):
+    """System dialogs (notification permission, exact alarms, the SAF folder picker)
+    sit above the app and swallow every later tap. Answer them instead of walking
+    into them, and record what was answered."""
+    for _ in range(rounds):
+        texts = screen_texts()
+        hit = None
+        for cand in ("Allow", "ALLOW", "While using the app", "USE THIS FOLDER", "Use this folder", "SAVE", "Save"):
+            if cand in texts:
+                hit = cand
+                break
+        if not hit:
+            return False
+        log(f"[dialog] answering {hit!r}")
+        tap(hit, exact=True, scroll=False)
+        time.sleep(1.2)
+    return True
+
+
 def back(wait=1.3):
     adb("shell", "input", "keyevent", "4")
     time.sleep(wait)
@@ -226,6 +259,7 @@ def main():
     # ================================================== phase A: the patient
     adb("shell", "pm", "clear", PKG)
     time.sleep(1)
+    grant_perms()
     launch()
     mark("01-first-launch", ["التطبيق ده لمين؟"])
     tap("ده ليا أنا")
@@ -247,6 +281,8 @@ def main():
     if has(texts, "خلّينا نجهّز المنبّه") or has(texts, "اسمح"):
         mark("06-setup-sheet", ["اسمح", "جرّب المنبّه"])
         tap("اسمح")
+        time.sleep(1.5)
+        dismiss_dialogs()
         mark("07-after-allow")
         tap("أكمّل دلوقتي وهظبطه بعدين")
         mark("08-home-after-setup", ["Concor"])
@@ -287,17 +323,21 @@ def main():
     mark("16-after-restart", ["Sobhy", "Concor", "150/95"])
 
     # --- 4. the report renders a real PDF
-    tap("الفحص اليومي")
+    tap("تقرير")
     mark("17-report", ["إرسال", "تحميل"])
-    tap("إرسال")
-    time.sleep(6)
+    tap("تحميل")
+    time.sleep(4)
+    dismiss_dialogs(rounds=6)
+    time.sleep(2)
     mark("18-after-export")
+    log(adb("shell", "ls", "-l", "/sdcard/Download"))
     back()
     mark("19-home", ["أنا كويس"])
 
     # ================================================== phase B: the follower
     adb("shell", "pm", "clear", PKG)
     time.sleep(1)
+    grant_perms()
     launch()
     tap("بجهّزه لحد من أهلي")
     type_index(0, "Ahmed")
