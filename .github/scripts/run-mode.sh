@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Runs inside the emulator job: one check, one fresh install, its own evidence.
+set -x
+MODE="${MODE:-persistence}"
+APK="${APK:-qa/app.apk}"
+mkdir -p qa
+adb install -r "$APK"
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb shell svc power stayon true
+adb shell input keyevent 82 || true
+# the app is not debuggable in the release build; granting here keeps the system
+# prompt out of the walk, and pm clear inside the walk re-grants after wiping
+adb shell pm grant com.anakois.app android.permission.POST_NOTIFICATIONS || true
+adb shell pm grant com.anakois.app android.permission.CAMERA || true
+adb shell appops set com.anakois.app SCHEDULE_EXACT_ALARM allow || true
+MODE="$MODE" python3 .github/scripts/walk_modes.py 2>&1 | tee "qa/console-$MODE.txt" || true
+adb logcat -d > "qa/logcat-$MODE.txt" || true
+adb shell ls -l /sdcard/Download > "qa/downloads-$MODE.txt" 2>&1 || true
+for f in $(adb shell ls /sdcard/Download 2>/dev/null | tr -d '\r' | grep -i '\.pdf$'); do
+  adb pull "/sdcard/Download/$f" "qa/$f" || true
+done
+adb shell run-as com.anakois.app sh -c 'find . -name "*.pdf"' > "qa/apppdf-$MODE.txt" 2>&1 || true
+ls -la qa || true
