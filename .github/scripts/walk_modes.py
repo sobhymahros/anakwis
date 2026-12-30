@@ -45,7 +45,19 @@ def sweep(steps=4):
 
 def expect_scrolled(name, needles):
     texts = Q.mark(name)
-    seen = texts + sweep()
+    seen = list(texts)
+    shots = 0
+    for _ in range(5):
+        if any(needle in t for t in seen for needle in needles) and shots == 0:
+            Q.shot(f"{name}-found")  # the capture that proves it, taken where it is visible
+            shots += 1
+        Q.scroll_down()
+        seen += Q.screen_texts()
+    seen += Q.screen_texts()
+    if shots == 0 and any(needle in t for t in seen for needle in needles):
+        Q.shot(f"{name}-found")
+    for _ in range(6):
+        Q.scroll_up()
     for needle in needles:
         Q.log(f"EXPECT-SCROLLED {needle!r}: {'YES' if any(needle in t for t in seen) else 'NO'}")
     return seen
