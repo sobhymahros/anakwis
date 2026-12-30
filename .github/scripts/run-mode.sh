@@ -28,7 +28,9 @@ adb shell ls -l /sdcard/Download > "qa/downloads-$MODE.txt" 2>&1 || true
 adb shell ls -R /sdcard/Download > "qa/downloads-tree-$MODE.txt" 2>&1 || true
 adb shell content query --uri content://media/external/downloads --projection _display_name:_data >> "qa/pdfs-$MODE.txt" 2>&1 || true
 adb shell find /sdcard/Download -name "*.pdf" >> "qa/pdfs-$MODE.txt" 2>&1 || true
-for f in $(adb shell find /sdcard/Download -name "*.pdf" 2>/dev/null | tr -d '\r'); do
+# the folder picker can create the folder outside Download, so search the whole card
+adb shell find /sdcard -name "*.pdf" 2>/dev/null >> "qa/pdfs-$MODE.txt" || true
+for f in $(adb shell find /sdcard -name "*.pdf" 2>/dev/null | tr -d '\r'); do
   adb pull "$f" "qa/$(basename "$f")" || true
 done
 adb shell run-as com.anakois.app sh -c 'find . -name "*.pdf"' > "qa/apppdf-$MODE.txt" 2>&1 || true
