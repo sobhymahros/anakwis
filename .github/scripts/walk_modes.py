@@ -28,6 +28,29 @@ FOLLOWER = "Ahmed"
 FOLLOWER_PHONE = "01000000022"
 
 
+def sweep(steps=4):
+    """uiautomator only reports what is on the screen, and the home screen scrolls:
+    a medicine saved correctly sits below the three big buttons and looked absent.
+    Read the whole screen, top to bottom, before calling something missing."""
+    seen = []
+    for _ in range(steps):
+        seen += Q.screen_texts()
+        Q.scroll_down()
+    seen += Q.screen_texts()
+    for _ in range(steps + 1):
+        Q.scroll_up()
+    Q.scroll_up()
+    return seen
+
+
+def expect_scrolled(name, needles):
+    texts = Q.mark(name)
+    seen = texts + sweep()
+    for needle in needles:
+        Q.log(f"EXPECT-SCROLLED {needle!r}: {'YES' if any(needle in t for t in seen) else 'NO'}")
+    return seen
+
+
 def start_fresh():
     """A run starts from the app the user would get: no data, no permissions granted."""
     Q.adb("shell", "pm", "clear", Q.PKG)
@@ -88,7 +111,7 @@ def add_medicine(name="Concor"):
     if Q.has(texts, "إضافة دوا"):
         Q.log("[medicine] STILL ON THE ADD SCREEN after saving: the save did not go through")
     close_setup_sheet()
-    return Q.mark("a6-home-after-med", [name])
+    return expect_scrolled("a6-home-after-med", [name])
 
 
 def add_reading(value="150/95"):
@@ -159,11 +182,11 @@ def walk_persistence():
     start_fresh()
     patient_first_run()
     add_medicine()
-    Q.mark("p1-before-restart", [NAME, "Concor"])
+    expect_scrolled("p1-before-restart", [NAME, "Concor"])
     Q.adb("shell", "am", "force-stop", Q.PKG)
     time.sleep(3)
     Q.launch()
-    Q.mark("p2-after-restart", [NAME, "Concor"])
+    expect_scrolled("p2-after-restart", [NAME, "Concor"])
 
 
 def walk_pdf():
@@ -211,7 +234,7 @@ def walk_join():
     Q.type_index(0, invite)
     Q.tap("كمّل")
     time.sleep(10)
-    Q.mark("j2-follower-sees-patient", [NAME, "Concor"])
+    expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
 
 
 def walk_sos():
