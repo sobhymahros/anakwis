@@ -240,6 +240,10 @@ def walk_join():
     add_follower()
     invite = make_invite()
     Q.mark("j1-invite", ["الكود"])
+    # use the app's own copy button: the message goes on the clipboard and the
+    # follower pastes it, which is exactly what the person will do
+    Q.tap("انسخ الرسالة")
+    time.sleep(1.0)
     # second install: the same app, wiped, this time as the follower
     Q.adb("shell", "pm", "clear", Q.PKG)
     time.sleep(1)
@@ -249,7 +253,16 @@ def walk_join():
     if not invite:
         Q.log("[SKIP] no invite to paste")
         return
-    Q.type_index(0, invite)
+    fields = Q.edit_fields()
+    if fields:
+        Q.tap_node(fields[0], 1.2)
+        Q.paste_clipboard()
+        after = Q.edit_fields()
+        got = (after[0]["text"] if after else "") or ""
+        Q.log(f"[paste] field reads {got[:80]!r}")
+        if not got or "الصق" in got:
+            Q.log("[paste] clipboard paste did not land; typing the message")
+            Q.type_index(0, invite)
     Q.tap("كمّل")
     time.sleep(10)
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])

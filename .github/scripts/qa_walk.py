@@ -228,6 +228,14 @@ def dismiss_dialogs(rounds=4):
     into them, and record what was answered."""
     for _ in range(rounds):
         texts = screen_texts()
+        joined = " ".join(texts)
+        if ("use this folder" in joined.lower()) and ("choose another folder" in joined.lower() or "Can’t use" in joined or "Can't use" in joined):
+            # the picker refuses the top level; open Download and use that
+            n = next((x for x in nodes() if label(x) in ("Download", "Downloads", "التنزيلات")), None)
+            if n is not None:
+                log("[dialog] opening Download in the folder picker")
+                tap_node(n, 1.6)
+                continue
         hit = None
         for cand in ("Allow", "ALLOW", "While using the app", "USE THIS FOLDER", "Use this folder", "SAVE", "Save"):
             if cand in texts:
@@ -239,6 +247,13 @@ def dismiss_dialogs(rounds=4):
         tap(hit, exact=True, scroll=False)
         time.sleep(1.2)
     return True
+
+
+def paste_clipboard():
+    """KEYCODE_PASTE into the focused field. Typing the invite by hand is not what
+    a follower does, and the app has a copy button that puts it on the clipboard."""
+    adb("shell", "input", "keyevent", "279")
+    time.sleep(1.0)
 
 
 def back(wait=1.3):
