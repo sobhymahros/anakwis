@@ -8,6 +8,7 @@ import { PhotoCapture } from './PhotoCapture';
 import { READING_DEFS, READING_ORDER, parseReading, type ReadingKind } from '../data/readings';
 import { timeLabel } from '../alarm-time';
 import type { Checkins } from '../store';
+import { readPhoto } from '../ocr';
 
 /* ------------------------------------------------------------------ shell */
 
@@ -66,12 +67,30 @@ export function ReadingSheet({
   const [photo, setPhoto] = useState<string | undefined>();
   const [error, setError] = useState('');
   const [camera, setCamera] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState('');
   const def = READING_DEFS[kind];
 
   const reset = () => {
     setValue('');
     setPhoto(undefined);
     setError('');
+    setScanNote('');
+  };
+
+  const onPhoto = async (uri: string) => {
+    setPhoto(uri);
+    setCamera(false);
+    setScanning(true);
+    setScanNote('بنقرا الرقم من الصورة…');
+    const res = await readPhoto(kind, uri);
+    setScanning(false);
+    if (res.value) {
+      setValue(res.value);
+      setScanNote(`القراءة اللي شفناها في الصورة: ${res.value} — راجعها قبل الحفظ`);
+    } else {
+      setScanNote('مقدرناش نقرا الرقم من الصورة. اكتبه بإيدك، والصورة هتفضل معاك.');
+    }
   };
 
   const save = () => {
@@ -105,9 +124,11 @@ export function ReadingSheet({
         </Pressable>
       </View>
 
+      {!!scanNote && <Text style={[s.hintLine, { color: C.green, fontWeight: '700' }]}>{scanning ? '...' : scanNote}</Text>}
+
       <TextInput
         value={value}
-        onChangeText={(t) => { setValue(t); setError(''); }}
+        onChangeText={(t) => { setValue(t); setError(''); setScanNote(''); }}
         placeholder={def.hint}
         placeholderTextColor={C.sub}
         keyboardType={kind === 'pressure' ? 'numbers-and-punctuation' : 'numeric'}
@@ -121,10 +142,7 @@ export function ReadingSheet({
       <PhotoCapture
         visible={camera}
         onClose={() => setCamera(false)}
-        onPhoto={(uri) => {
-          setPhoto(uri);
-          setCamera(false);
-        }}
+        onPhoto={onPhoto}
       />
     </Sheet>
   );

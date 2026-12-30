@@ -235,6 +235,18 @@ export async function onRequest(context) {
       return json({ ok: true, revoked: true });
     }
 
+    if (path === '/api/forget' && request.method === 'POST') {
+      const b = await readBody(request);
+      const patientId = clean(b.patientId, 32);
+      const patient = await store.get(`p/${patientId}.json`);
+      if (!patient || !patient.data) return json({ error: 'unauthorized' }, 403);
+      const given = await sha256Hex(`anakois:secret:${clean(b.secret, 64)}`);
+      if (given !== patient.data.secretHash) return json({ error: 'unauthorized' }, 403);
+      // the snapshot is overwritten with an empty blob and every read token dies
+      await store.put(`s/${patientId}.json`, { blob: '', updatedAt: new Date().toISOString() }, 'forget snapshot');
+      return json({ ok: true, forgotten: true });
+    }
+
     if (path === '/api/state' && request.method === 'POST') {
       const b = await readBody(request);
       const patientId = clean(b.patientId, 32);

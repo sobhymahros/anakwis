@@ -179,12 +179,17 @@ def main():
     mark("01-first-launch", ["التطبيق ده لمين؟", "ده ليا أنا", "بجهّزه لحد من أهلي"])
 
     tap("ده ليا أنا")
-    mark("02-name", ["اسمك إيه؟", "كمّل"])
+    mark("02-name", ["اسمك إيه؟", "رقم موبايلك", "كمّل"])
     type_into("اكتب اسمك", "Sobhy")
+    type_into("01xxxxxxxxx", "01000000001")
     tap("كمّل")
     mark("03-emergency", ["رقم الطوارئ", "احفظ الرقم", "بعدين"])
+    # the patient's own number must be refused here
     type_into("مثال: محمد ابني", "Mama")
-    type_into("01xxxxxxxxx", "01000000000")
+    type_into("01xxxxxxxxx", "01000000001")
+    tap("احفظ الرقم")
+    mark("03b-own-number-rejected", ["ده رقمك إنت"])
+    type_into("01xxxxxxxxx", "01000000009")
     tap("احفظ الرقم")
     mark("04-home", ["أنا كويس", "الحقوني", "الطوارئ"])
 
