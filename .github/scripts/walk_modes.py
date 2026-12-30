@@ -265,11 +265,15 @@ def walk_join():
         if fields:
             Q.tap_node(fields[0], 1.2)
             Q.paste_clipboard()
-            time.sleep(1.8)
+            time.sleep(2.5)
             after = Q.edit_fields()
             got = (after[0]["text"] if after else "") or ""
-            Q.log(f"[join] after paste reads {got[:80]!r}")
             tail = invite.split(".")[-1]
+            if tail not in got:
+                time.sleep(1.8)  # the dump can be one render behind the paste
+                after = Q.edit_fields()
+                got = (after[0]["text"] if after else "") or ""
+            Q.log(f"[join] after paste reads {got[:80]!r}")
             if tail in got and not got.rstrip().endswith(tail):
                 # the paste key event also lands as a character; drop it
                 Q.adb("shell", "input", "keyevent", "67")

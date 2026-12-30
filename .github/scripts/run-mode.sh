@@ -25,8 +25,9 @@ adb shell getprop | grep -i dns >> "qa/net-$MODE.txt" 2>&1 || true
 MODE="$MODE" python3 .github/scripts/walk_modes.py 2>&1 | tee "qa/console-$MODE.txt" || true
 adb logcat -d > "qa/logcat-$MODE.txt" || true
 adb shell ls -l /sdcard/Download > "qa/downloads-$MODE.txt" 2>&1 || true
-for f in $(adb shell ls /sdcard/Download 2>/dev/null | tr -d '\r' | grep -i '\.pdf$'); do
-  adb pull "/sdcard/Download/$f" "qa/$f" || true
+adb shell find /sdcard/Download -name "*.pdf" > "qa/pdfs-$MODE.txt" 2>&1 || true
+for f in $(adb shell find /sdcard/Download -name "*.pdf" 2>/dev/null | tr -d '\r'); do
+  adb pull "$f" "qa/$(basename "$f")" || true
 done
 adb shell run-as com.anakois.app sh -c 'find . -name "*.pdf"' > "qa/apppdf-$MODE.txt" 2>&1 || true
 ls -la qa || true
