@@ -229,8 +229,19 @@ def dismiss_dialogs(rounds=4):
     for _ in range(rounds):
         texts = screen_texts()
         joined = " ".join(texts)
-        if ("use this folder" in joined.lower()) and ("choose another folder" in joined.lower() or "Can’t use" in joined or "Can't use" in joined):
-            # the picker refuses the top level; open Download and use that
+        if "choose another folder" in joined.lower() or "Can’t use" in joined or "Can't use" in joined:
+            # Android refuses the root and Download itself. Make a folder of our
+            # own inside Download and hand the app that one.
+            mk = next((x for x in nodes() if "CREATE NEW FOLDER" in label(x) or "New folder" in label(x)), None)
+            if mk is not None:
+                log("[dialog] creating a folder for the report")
+                tap_node(mk, 1.8)
+                adb("shell", "input", "text", "qa-report")
+                time.sleep(0.8)
+                ok = next((x for x in nodes() if label(x) in ("OK", "CREATE", "Create", "SAVE", "Save")), None)
+                if ok is not None:
+                    tap_node(ok, 2.0)
+                continue
             n = next((x for x in nodes() if label(x) in ("Download", "Downloads", "التنزيلات")), None)
             if n is not None:
                 log("[dialog] opening Download in the folder picker")

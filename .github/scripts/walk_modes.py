@@ -260,11 +260,18 @@ def walk_join():
         after = Q.edit_fields()
         got = (after[0]["text"] if after else "") or ""
         Q.log(f"[paste] field reads {got[:80]!r}")
-        if not got or "الصق" in got:
-            Q.log("[paste] clipboard paste did not land; typing the message")
-            Q.type_index(0, invite)
+        if invite.split(".")[-1] not in got:
+            Q.log("[paste] the pasted text is not the invitation; pasting again clean")
+            Q.clear_field()
+            Q.paste_clipboard()
+            after = Q.edit_fields()
+            got = (after[0]["text"] if after else "") or ""
+            Q.log(f"[paste] second try reads {got[:80]!r}")
+            if invite.split(".")[-1] not in got:
+                Q.log("[paste] clipboard paste did not land; typing the message")
+                Q.type_index(0, invite)
     Q.tap("كمّل")
-    time.sleep(10)
+    time.sleep(28)  # the claim call has a 15s timeout; give it room before judging
     expect_scrolled("j2-follower-sees-patient", [NAME, "Concor"])
 
 
