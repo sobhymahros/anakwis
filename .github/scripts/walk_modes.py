@@ -274,7 +274,8 @@ def walk_join():
         ok_code = Q.type_index(0, code)
         ok_key = Q.type_index(1, key)
         Q.log(f"[join] code typed={ok_code} key typed={ok_key}")
-        Q.tap("اربط")
+        # «اربط» is also the first words of the screen title, so it has to be exact
+        Q.tap("اربط", exact=True, scroll=True)
     else:
         Q.log("[join] could not parse the invitation; falling back to the paste field")
         Q.type_index(0, invite)
