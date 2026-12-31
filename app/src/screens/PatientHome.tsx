@@ -6,10 +6,11 @@ import { Card, SectionTitle, Chip, BigButton, MedRow, AddRow, Hint, StatusBarRow
 import { ReadingTiles } from '../components/ReadingTiles';
 import { daysLeft, isRunningOut, interactionCards, type Med, type Choice, type Reading } from '../data/sample';
 import { InteractionCard } from '../components/InteractionCard';
+import { PrayerStrip } from '../components/PrayerStrip';
 import { READING_DEFS, type ReadingKind } from '../data/readings';
 import { clockLabel, dateLabel, greetingLabel, todayLabel } from '../dates';
 import { timeLabel } from '../alarm-time';
-import type { Checkins, FoodEntry, ScanEntry } from '../store';
+import type { Checkins, FoodEntry, PrayerSettings, ScanEntry } from '../store';
 
 export type ReportScope = 'all' | 'check' | 'meds' | 'food' | 'water';
 
@@ -46,6 +47,8 @@ export function PatientHome({
   onEditCheckins,
   onScans,
   onProfile,
+  onPrayers,
+  prayers,
   gapMinutes,
 }: {
   variant?: 'full' | 'min';
@@ -79,6 +82,8 @@ export function PatientHome({
   onEditCheckins: () => void;
   onScans: () => void;
   onProfile: () => void;
+  onPrayers: () => void;
+  prayers?: PrayerSettings;
   gapMinutes: number;
 }) {
   const scrollRef = useRef<ScrollView>(null);
@@ -137,6 +142,9 @@ export function PatientHome({
           onAvatarLongPress={onFollowers}
         />
         {checkCard}
+        {prayers?.enabled ? (
+          <PrayerStrip kind={prayers.kind} offsetMinutes={prayers.offsetMinutes} onPress={onPrayers} />
+        ) : null}
         <View style={{ height: 16 }} />
         <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={150} labelSize={38} onPress={() => onAnswerCheckin('ok')} />
         <View style={{ height: 12 }} />
@@ -159,6 +167,10 @@ export function PatientHome({
       />
 
       {checkCard}
+
+      {prayers?.enabled ? (
+        <PrayerStrip kind={prayers.kind} offsetMinutes={prayers.offsetMinutes} onPress={onPrayers} />
+      ) : null}
 
       {checkinDue ? (
         <Pressable onPress={() => onAnswerCheckin('ok')} style={s.dueCard}>
@@ -209,6 +221,12 @@ export function PatientHome({
         <Pressable onPress={() => onReport('all')} style={s.tileWrap}>
           <Tile icon="doc" label="الفحص اليومي" tint={C.greenTint} color={C.green} />
         </Pressable>
+      </View>
+      <View style={[s.tiles, { marginTop: 8 }]}>
+        <Pressable onPress={onPrayers} style={s.tileWrap}>
+          <Tile icon="bell" label={prayers?.enabled ? 'مواقيت الصلاة' : 'مواقيت الصلاة · مقفول'} tint="#F3EEF9" color={C.purple} />
+        </Pressable>
+        <View style={s.tileWrap} />
       </View>
 
       {/* the four readings */}

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Choice, Med, Reading } from './data/sample';
+import { DEFAULT_SOUNDS, type SoundSection } from './data/sounds';
 
 /** One saved blob holds everything that must survive closing the app. */
 const KEY = 'anakois:state:v2';
@@ -62,6 +63,18 @@ export type Link = { patientId: string; token: string; key: string; patientName?
 
 export type PendingAlarmAction = { medId: string; action: 'taken' | 'skip' | 'snooze'; test: boolean; at: string };
 
+/** The prayer section: off until the person turns it on, and its own sounds. */
+export type PrayerSettings = {
+  enabled: boolean;
+  kind: 'islamic' | 'christian';
+  /** minutes added to every time, so it can be matched to the local mosque */
+  offsetMinutes: number;
+  /** the built-in sound each section rings with */
+  sounds: Record<SoundSection, string>;
+  /** a file the person picked from his own phone, played inside the app */
+  custom: Partial<Record<SoundSection, { uri: string; name: string }>>;
+};
+
 export type SavedState = {
   role?: Role;
   patientName?: string;
@@ -85,6 +98,8 @@ export type SavedState = {
   foodTimes: string[];
   drinkTimes: string[];
   gapMinutes: number;
+  /** prayer times: islamic or christian, its sounds, and whether it is on */
+  prayers: PrayerSettings;
   checkState?: 'ok' | 'tired';
   lastCheckAt?: string;
   /** a scheduled check-in is waiting for «أنا كويس» / «أنا تعبان» */
@@ -94,6 +109,17 @@ export type SavedState = {
   lastTakenDay?: string;
   savedAt: string;
 };
+
+/** Prayer times start switched off: the person turns the section on himself. */
+export function defaultPrayers(): PrayerSettings {
+  return {
+    enabled: false,
+    kind: 'islamic',
+    offsetMinutes: 0,
+    sounds: { ...DEFAULT_SOUNDS },
+    custom: {},
+  };
+}
 
 /** A brand new install: nothing entered, nothing invented. */
 export function defaultState(): SavedState {
@@ -109,6 +135,7 @@ export function defaultState(): SavedState {
     foodTimes: ['08:00', '13:00', '19:00'],
     drinkTimes: ['09:00', '12:00', '15:00', '18:00', '21:00'],
     gapMinutes: 30,
+    prayers: defaultPrayers(),
     events: [],
     alertsMuted: [],
     lastTakenDay: new Date().toDateString(),
@@ -132,6 +159,30 @@ function times(v: any, fallback: string[], max = 12): string[] {
   if (!Array.isArray(v)) return fallback;
   const out = v.filter((t) => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t)).slice(0, max);
   return out.length ? out : fallback;
+}
+
+
+/** Anything missing falls back to the defaults; a bad value never throws the section away. */
+function normalisePrayers(v: any, base: PrayerSettings): PrayerSettings {
+  const p = v && typeof v === 'object' ? v : {};
+  const sounds = { ...base.sounds };
+  const custom: PrayerSettings['custom'] = {};
+  for (const key of Object.keys(base.sounds) as SoundSection[]) {
+    const chosen = p.sounds && typeof p.sounds[key] === 'string' ? p.sounds[key] : base.sounds[key];
+    sounds[key] = chosen;
+    const c = p.custom && p.custom[key];
+    if (c && typeof c.uri === 'string' && typeof c.name === 'string') custom[key] = { uri: c.uri, name: c.name };
+  }
+  return {
+    enabled: p.enabled === true,
+    kind: p.kind === 'christian' ? 'christian' : 'islamic',
+    offsetMinutes:
+      typeof p.offsetMinutes === 'number' && Number.isFinite(p.offsetMinutes)
+        ? Math.max(-30, Math.min(30, Math.round(p.offsetMinutes)))
+        : base.offsetMinutes,
+    sounds,
+    custom,
+  };
 }
 
 function normalise(parsed: Partial<SavedState>, base: SavedState): SavedState {
@@ -198,6 +249,7 @@ function normalise(parsed: Partial<SavedState>, base: SavedState): SavedState {
     foodTimes: times(parsed.foodTimes, base.foodTimes, 6),
     drinkTimes: times(parsed.drinkTimes, base.drinkTimes, 8),
     gapMinutes: typeof parsed.gapMinutes === 'number' ? Math.max(0, Math.min(180, parsed.gapMinutes)) : base.gapMinutes,
+    prayers: normalisePrayers(parsed.prayers, base.prayers),
     checkState: parsed.checkState === 'ok' || parsed.checkState === 'tired' ? parsed.checkState : undefined,
     lastCheckAt: str(parsed.lastCheckAt),
     checkinDueAt: str(parsed.checkinDueAt),

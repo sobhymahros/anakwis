@@ -40,3 +40,6 @@ export function timeLabel(hhmm: string): string {
   const hour12 = h % 12 === 0 ? 12 : h % 12;
   return `${hour12}:${String(m || 0).padStart(2, '0')} ${suffix}`;
 }
+
+/** The app's quiet window: vibration only, everywhere the person asked for it. */
+export const QUIET_HOURS = { start: '23:00', end: '06:00' };

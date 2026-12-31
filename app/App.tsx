@@ -16,9 +16,15 @@ import { Followers } from './src/screens/Followers';
 import { Scans } from './src/screens/Scans';
 import { Join } from './src/screens/Join';
 import { Profile } from './src/screens/Profile';
+import { Prayers } from './src/screens/Prayers';
+import { About } from './src/screens/About';
+import { APP_VERSION } from './src/version';
 import { ReadingSheet, FoodSheet, CheckinSheet, ReminderTimesSheet } from './src/components/EntrySheets';
 import { Guard, installGlobalErrorLog, noteBoot } from './src/components/Guard';
 import { READING_DEFS, parseReading, type ReadingKind } from './src/data/readings';
+import { prayersFor } from './src/data/prayers';
+import { QUIET_HOURS } from './src/alarm-time';
+import type { SoundSection } from './src/data/sounds';
 import type { Med, Choice, Reading } from './src/data/sample';
 import {
   consumePendingAlarmActions,
@@ -41,8 +47,11 @@ import {
   scheduleCheckins,
   scheduleDrink,
   scheduleFood,
+  playSoundPreview,
   scheduleMeds,
+  schedulePrayers,
   snoozeAlarm,
+  stopSoundPreview,
   startSiren,
   status,
   stopSiren,
@@ -56,7 +65,8 @@ noteBoot('module-loaded');
 
 type ScreenName =
   | 'welcome' | 'name' | 'emergency' | 'home' | 'homeMin' | 'addMed' | 'report'
-  | 'sos' | 'unwell' | 'alarm' | 'followers' | 'scans' | 'profile' | 'join' | 'following';
+  | 'sos' | 'unwell' | 'alarm' | 'followers' | 'scans' | 'profile' | 'join' | 'following'
+  | 'prayers' | 'about';
 
 const TEST_MED: Med = {
   id: 'test-med',
@@ -161,11 +171,13 @@ function AppInner() {
     if (!state) return;
     prepare();
     if (state.role === 'follower') return;
-    scheduleMeds(state.meds);
+    const sounds = state.prayers.sounds;
+    scheduleMeds(state.meds, sounds.meds);
     scheduleCheckins(state.checkins);
-    scheduleFood(state.foodTimes);
-    scheduleDrink(state.drinkTimes);
-  }, [state?.meds, state?.role, state?.checkins, state?.foodTimes, state?.drinkTimes]);
+    scheduleFood(state.foodTimes, sounds.food, QUIET_HOURS);
+    scheduleDrink(state.drinkTimes, sounds.food, QUIET_HOURS);
+    schedulePrayers(state.prayers, QUIET_HOURS);
+  }, [state?.meds, state?.role, state?.checkins, state?.foodTimes, state?.drinkTimes, state?.prayers]);
 
   /* ------------------------------------------------- a check-in came due */
   useEffect(() => {
@@ -189,6 +201,34 @@ function AppInner() {
     tick();
     return () => clearInterval(timer);
   }, [state?.checkins.enabled, state?.checkins.times]);
+
+  /* --------------------------- a prayer that arrives while the app is open */
+  const lastPrayerSound = useRef<string>('');
+  useEffect(() => {
+    if (!state?.prayers.enabled || state.role === 'follower') return;
+    const tick = () => {
+      const p = stateRef.current?.prayers;
+      if (!p) return;
+      const now = new Date();
+      const minutes = now.getHours() * 60 + now.getMinutes();
+      const quiet = minutes >= 23 * 60 || minutes < 6 * 60;
+      for (const prayer of prayersFor(p.kind, now, p.offsetMinutes)) {
+        const gap = now.getTime() - prayer.at.getTime();
+        if (gap < 0 || gap > 60_000) continue;
+        const key = `${prayer.id}-${prayer.at.toDateString()}`;
+        if (lastPrayerSound.current === key) continue;
+        lastPrayerSound.current = key;
+        const section: SoundSection = p.kind === 'christian' ? 'christian' : 'islamic';
+        const custom = p.custom[section];
+        // the built-in sounds ring through the notification itself; a file from
+        // the phone has no notification channel, so it plays here
+        if (custom && !quiet) playSoundPreview({ uri: custom.uri }, section);
+      }
+    };
+    const timer = setInterval(tick, 30_000);
+    tick();
+    return () => clearInterval(timer);
+  }, [state?.prayers, state?.role]);
 
   /* -------------------------------------------------------- push to cloud */
   const pushNow = useCallback(async (s: SavedState) => {
@@ -281,6 +321,10 @@ function AppInner() {
       }
       if (screen === 'name') {
         setScreen('welcome');
+        return true;
+      }
+      if (screen === 'about') {
+        setScreen('prayers');
         return true;
       }
       setEditMed(null);
@@ -597,6 +641,8 @@ function AppInner() {
           onEditCheckins={() => setSheet('checkins')}
           onScans={() => setScreen('scans')}
           onProfile={() => setScreen('profile')}
+          onPrayers={() => setScreen('prayers')}
+          prayers={state.prayers}
           gapMinutes={state.gapMinutes}
         />
       )}
@@ -658,6 +704,19 @@ function AppInner() {
           onSave={(p: ProfileType) => { setState((prev) => (prev ? { ...prev, profile: p } : prev)); setScreen('home'); }}
         />
       )}
+
+      {screen === 'prayers' && (
+        <Prayers
+          settings={state.prayers}
+          quiet={QUIET_HOURS}
+          onBack={() => setScreen('home')}
+          onChange={(next) => setState((prev) => (prev ? { ...prev, prayers: next } : prev))}
+          onAbout={() => setScreen('about')}
+          onPreview={(source, section) => { playSoundPreview(source, section); }}
+        />
+      )}
+
+      {screen === 'about' && <About version={APP_VERSION} onBack={() => setScreen('prayers')} />}
 
       {screen === 'join' && <Join onBack={() => setScreen('welcome')} onJoin={joinPatient} />}
 

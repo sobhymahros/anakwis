@@ -58,14 +58,26 @@ const withAlarmSound = (config) =>
   withDangerousMod(config, [
     'android',
     async (cfg) => {
-      const src = path.join(cfg.modRequest.projectRoot, 'assets', 'alarm.wav');
+      const assets = path.join(cfg.modRequest.projectRoot, 'assets');
       const dir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'raw');
       fs.mkdirSync(dir, { recursive: true });
-      fs.copyFileSync(src, path.join(dir, 'alarm.wav'));
-      // keep the raw sound through resource shrinking: it is referenced by name at runtime
+      // the medicine siren sits in assets/, the prayer and reminder sounds in assets/sounds/
+      fs.copyFileSync(path.join(assets, 'alarm.wav'), path.join(dir, 'alarm.wav'));
+      const soundsDir = path.join(assets, 'sounds');
+      const names = ['alarm'];
+      if (fs.existsSync(soundsDir)) {
+        for (const file of fs.readdirSync(soundsDir)) {
+          if (!file.toLowerCase().endsWith('.wav')) continue;
+          fs.copyFileSync(path.join(soundsDir, file), path.join(dir, file));
+          names.push(path.basename(file, path.extname(file)));
+        }
+      }
+      // keep the raw sounds through resource shrinking: they are referenced by name at runtime
       fs.writeFileSync(
         path.join(dir, 'keep.xml'),
-        '<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/alarm" />\n',
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="' +
+          names.map((n) => `@raw/${n}`).join(',') +
+          '" />\n',
       );
       return cfg;
     },

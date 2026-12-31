@@ -1,6 +1,8 @@
 import { Platform, Vibration } from 'react-native';
 import type { Med } from './data/sample';
 import { inQuietHours, nextCheckinAt } from './alarm-time';
+import { prayerSchedule, type PrayerKind } from './data/prayers';
+import { channelFor, soundOf, type SoundId, type SoundSection } from './data/sounds';
 
 /**
  * Alarms, check-ins and the siren — on expo-notifications.
@@ -78,6 +80,33 @@ async function ensureChannels() {
     { identifier: 'ok', buttonTitle: 'أنا كويس' },
     { identifier: 'tired', buttonTitle: 'أنا تعبان' },
   ]);
+}
+
+/** One channel per sound: Android keeps the sound a channel was created with. */
+async function ensureSoundChannel(id: string, name: string, raw: string | null, vibrate: boolean) {
+  if (!Notifications || Platform.OS === 'web') return;
+  await Notifications.setNotificationChannelAsync(id, {
+    name,
+    importance: Notifications.AndroidImportance.MAX,
+    sound: raw,
+    vibrationPattern: vibrate ? [0, 600, 300, 600] : undefined,
+    enableVibrate: vibrate,
+    lockscreenVisibility: 1,
+    bypassDnd: true,
+  });
+}
+
+/** Makes sure both channels a section needs exist: one with its sound, one that only vibrates. */
+async function ensureSectionChannels(section: SoundSection, soundId: string | undefined, label: string) {
+  const sound = soundOf(soundId, section);
+  await ensureSoundChannel(channelFor(section, soundId, false), label, sound.raw, true);
+  await ensureSoundChannel(channelFor(section, soundId, true), `${label} (وقت هادي)`, null, true);
+  return sound;
+}
+
+/** True when this clock time falls in the app's quiet window (vibrate only). */
+export function inQuietWindow(minutesOfDay: number, quietStart: string, quietEnd: string): boolean {
+  return inQuietHours(minutesOfDay, quietStart, quietEnd);
 }
 
 export async function prepare(): Promise<void> {
@@ -170,10 +199,14 @@ async function daily(id: string, title: string, body: string, hour: number, minu
   });
 }
 
-/** Every medicine's own times become real alarms. A medicine with no times gets none. */
-export async function scheduleMeds(meds: Med[]): Promise<number> {
+/** Every medicine's own times become real alarms. A medicine with no times gets none.
+ *  The sound is the one chosen for the medicine section; its default is the same
+ *  loud alarm every earlier build rang with. */
+export async function scheduleMeds(meds: Med[], soundId: string = 'alarm'): Promise<number> {
   if (!Notifications || Platform.OS === 'web') return 0;
   await prepare();
+  const sound = await ensureSectionChannels('meds', soundId, 'منبّه الدوا');
+  const channel = channelFor('meds', soundId, false);
   let count = 0;
   const keep = new Set(meds.map((m) => m.id));
   for (const key of Object.keys(scheduled)) {
@@ -191,12 +224,12 @@ export async function scheduleMeds(meds: Med[]): Promise<number> {
           content: {
             title: 'وقت الدوا',
             body: `${med.name} — ${med.perDose > 1 ? `${med.perDose} أقراص` : 'قرص واحد'}`,
-            sound: 'alarm.wav',
+            sound: sound.raw,
             data: { medId: med.id, action: 'open', kind: 'med' },
             categoryIdentifier: 'med',
             priority: 'max',
           },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: h, minute: m, channelId: CHANNEL_ID },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: h, minute: m, channelId: channel },
         });
         list.push(id);
         count++;
@@ -227,33 +260,76 @@ export async function scheduleCheckins(settings: { enabled: boolean; times: stri
   return ids.length;
 }
 
-/** Food and water reminders, each on its own times. */
-export async function scheduleFood(times: string[]): Promise<number> {
+/** Food and water reminders, each on its own times, with the section's own sound.
+ *  Inside the quiet window they only vibrate. */
+export async function scheduleFood(
+  times: string[],
+  soundId: string = 'soft',
+  quiet: { start: string; end: string } = { start: '23:00', end: '06:00' },
+): Promise<number> {
   if (!Notifications || Platform.OS === 'web') return 0;
   await prepare();
+  const sound = await ensureSectionChannels('food', soundId, 'تذكير الأكل والشرب');
   await cancelFor('food');
   const ids: string[] = [];
   for (const t of times) {
     const [h, m] = t.split(':').map(Number);
     if (Number.isNaN(h) || Number.isNaN(m)) continue;
+    const hush = inQuietWindow(h * 60 + m, quiet.start, quiet.end);
     try {
-      ids.push(await daily('وقت الأكل', 'سجّل اللي أكلته في التطبيق', h, m, REMINDER_CHANNEL, { kind: 'food', action: 'open' }));
+      ids.push(
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'وقت الأكل',
+            body: 'سجّل اللي أكلته في التطبيق',
+            sound: hush ? null : sound.raw,
+            data: { kind: 'food', action: 'open', quiet: hush },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DAILY,
+            hour: h,
+            minute: m,
+            channelId: channelFor('food', soundId, hush),
+          },
+        }),
+      );
     } catch {}
   }
   scheduled['food'] = ids;
   return ids.length;
 }
 
-export async function scheduleDrink(times: string[]): Promise<number> {
+export async function scheduleDrink(
+  times: string[],
+  soundId: string = 'soft',
+  quiet: { start: string; end: string } = { start: '23:00', end: '06:00' },
+): Promise<number> {
   if (!Notifications || Platform.OS === 'web') return 0;
   await prepare();
+  const sound = await ensureSectionChannels('food', soundId, 'تذكير الأكل والشرب');
   await cancelFor('drink');
   const ids: string[] = [];
   for (const t of times) {
     const [h, m] = t.split(':').map(Number);
     if (Number.isNaN(h) || Number.isNaN(m)) continue;
+    const hush = inQuietWindow(h * 60 + m, quiet.start, quiet.end);
     try {
-      ids.push(await daily('وقت الشرب', 'اشرب مية وسجّلها', h, m, REMINDER_CHANNEL, { kind: 'drink', action: 'open' }));
+      ids.push(
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'وقت الشرب',
+            body: 'اشرب مية وسجّلها',
+            sound: hush ? null : sound.raw,
+            data: { kind: 'drink', action: 'open', quiet: hush },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DAILY,
+            hour: h,
+            minute: m,
+            channelId: channelFor('food', soundId, hush),
+          },
+        }),
+      );
     } catch {}
   }
   scheduled['drink'] = ids;
@@ -310,6 +386,101 @@ export async function pendingCount(): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+/* ----------------------------------------------------------- prayer times */
+
+export type PrayerAlarmSettings = {
+  enabled: boolean;
+  kind: PrayerKind;
+  offsetMinutes: number;
+  sounds: Record<SoundSection, string>;
+  custom: Partial<Record<SoundSection, { uri: string; name: string }>>;
+};
+
+/** How many days of exact prayer alarms are kept on the phone at a time.
+ *  The Islamic times move a little every day, so each one is scheduled for the
+ *  minute it actually falls on, and the list is refilled every time the app is
+ *  opened. Two weeks is well inside what Android allows an app to keep. */
+export const PRAYER_DAYS = 14;
+
+/**
+ * The prayer alarms. Nothing is downloaded: the times are worked out on the
+ * phone for each of the coming days and given to Android one by one.
+ * A prayer that falls inside the quiet window is scheduled on the channel that
+ * only vibrates.
+ */
+export async function schedulePrayers(
+  settings: PrayerAlarmSettings,
+  quiet: { start: string; end: string } = { start: '23:00', end: '06:00' },
+): Promise<number> {
+  if (!Notifications || Platform.OS === 'web') return 0;
+  await prepare();
+  await cancelFor('prayers');
+  if (!settings.enabled) return 0;
+  const section: SoundSection = settings.kind === 'christian' ? 'christian' : 'islamic';
+  const soundId = settings.sounds[section];
+  const sound = await ensureSectionChannels(section, soundId, 'مواقيت الصلاة');
+  const list = prayerSchedule(settings.kind, new Date(), PRAYER_DAYS, settings.offsetMinutes);
+  const ids: string[] = [];
+  for (const p of list) {
+    const hush = inQuietWindow(p.at.getHours() * 60 + p.at.getMinutes(), quiet.start, quiet.end);
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: p.label,
+          body: settings.kind === 'christian' ? 'حان وقت الصلاة' : 'حان وقت الصلاة · الله أكبر',
+          sound: hush ? null : sound.raw,
+          data: { kind: 'prayer', prayerId: p.id, action: 'open', quiet: hush },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: p.at,
+          channelId: channelFor(section, soundId, hush),
+        },
+      });
+      ids.push(id);
+    } catch {}
+  }
+  scheduled['prayers'] = ids;
+  return ids.length;
+}
+
+export async function prayerAlarmCount(): Promise<number> {
+  return (scheduled['prayers'] || []).length;
+}
+
+/* --------------------------------------------------------- sound preview */
+
+let previewPlayer: any = null;
+
+/** Plays a section's sound once, for the «اسمع» button and for a prayer that
+ *  arrives while the app is open. A file the person picked from his phone plays
+ *  from its own path; a built-in sound plays from the app's assets. */
+export async function playSoundPreview(source: { soundId?: string; uri?: string }, section: SoundSection = 'islamic'): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const audio = require('expo-audio');
+    await stopSoundPreview();
+    const file = source.uri ? { uri: source.uri } : soundOf(source.soundId, section).asset;
+    previewPlayer = audio.createAudioPlayer(file);
+    if (previewPlayer) {
+      previewPlayer.volume = 1;
+      previewPlayer.play();
+    }
+  } catch {}
+}
+
+export async function stopSoundPreview(): Promise<void> {
+  try {
+    previewPlayer?.pause?.();
+    previewPlayer?.seekTo?.(0);
+  } catch {}
+  try {
+    previewPlayer?.remove?.();
+  } catch {}
+  previewPlayer = null;
 }
 
 /* --------------------------------------------------------------- the siren */

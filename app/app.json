@@ -2,7 +2,7 @@
   "expo": {
     "name": "أنا كويس",
     "slug": "anakois",
-    "version": "1.4.4",
+    "version": "1.7.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.anakois.app",
-      "versionCode": 15,
+      "versionCode": 35,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F4F5F0",
