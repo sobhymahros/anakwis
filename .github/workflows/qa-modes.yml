@@ -13,12 +13,12 @@ on:
       mode:
         description: 'which check'
         type: choice
-        options: [persistence, pdf, join, sos]
+        options: [persistence, pdf, join, sos, prayers]
         default: persistence
       apk_url:
         description: 'release APK to walk (ignored for pdf, which builds debug)'
         required: false
-        default: 'https://github.com/sobhymahros/anakwis/releases/download/build-15/anakois-1.6.0-keystore.apk'
+        default: 'https://github.com/sobhymahros/anakwis/releases/download/build-18/anakois-1.7.0-keystore.apk'
 
 permissions:
   contents: read

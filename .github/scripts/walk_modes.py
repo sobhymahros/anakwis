@@ -313,11 +313,43 @@ def walk_sos():
     Q.mark("s4-scan-saved", ["صورة دم كاملة"])
 
 
+def walk_prayers():
+    """The prayer section: off by default, turned on, both kinds, and the
+    alarms it leaves with Android."""
+    patient_first_run(emergency=False)
+    Q.mark("pr1-home", ["مواقيت الصلاة"])
+    Q.tap("مواقيت الصلاة")
+    Q.mark("pr2-prayers-screen", ["فعّل مواقيت الصلاة"])
+    Q.shot("pr2-prayers-off")
+    Q.tap("فعّل مواقيت الصلاة")
+    time.sleep(1.5)
+    Q.mark("pr3-islamic-on", ["الفجر", "الظهر", "العصر", "المغرب", "العشاء"])
+    Q.shot("pr3-islamic")
+    Q.log("ISLAMIC-TIMES " + " | ".join(t for t in Q.screen_texts() if ":" in t)[:400])
+    Q.tap("مسيحي")
+    time.sleep(1.5)
+    Q.mark("pr4-christian", ["باكر", "التالتة", "السادسة", "التاسعة", "الغروب", "النوم", "نصف الليل"])
+    Q.shot("pr4-christian")
+    Q.log("CHRISTIAN-TIMES " + " | ".join(t for t in Q.screen_texts() if ":" in t)[:400])
+    Q.tap("غيّر")
+    time.sleep(1)
+    Q.mark("pr5-sounds", ["اختار ملف من موبايلك", "جرس كنيسة"])
+    Q.shot("pr5-sounds")
+    Q.tap("اقفل")
+    Q.back()
+    time.sleep(1.5)
+    Q.mark("pr6-home-strip", ["مواقيت الصلاة"])
+    Q.shot("pr6-home-strip")
+    Q.log("ALARMS " + Q.adb("shell", "dumpsys", "alarm").count("com.anakois.app").__str__())
+    Q.log("NOTIFS " + Q.adb("shell", "dumpsys", "notification", "--noredact").count("anakois").__str__())
+
+
 WALKS = {
     "persistence": walk_persistence,
     "pdf": walk_pdf,
     "join": walk_join,
     "sos": walk_sos,
+    "prayers": walk_prayers,
 }
 
 
