@@ -314,34 +314,53 @@ def walk_sos():
 
 
 def walk_prayers():
-    """The prayer section: off by default, turned on, both kinds, and the
-    alarms it leaves with Android."""
+    """The prayer section: off by default, turned on, both kinds, the sounds,
+    and the alarms it leaves with Android."""
+    start_fresh()
     patient_first_run(emergency=False)
     Q.mark("pr1-home", ["مواقيت الصلاة"])
     Q.tap("مواقيت الصلاة")
-    Q.mark("pr2-prayers-screen", ["فعّل مواقيت الصلاة"])
+    time.sleep(1.5)
+    Q.mark("pr2-prayers-off", ["فعّل مواقيت الصلاة"])
     Q.shot("pr2-prayers-off")
+
     Q.tap("فعّل مواقيت الصلاة")
-    time.sleep(1.5)
-    Q.mark("pr3-islamic-on", ["الفجر", "الظهر", "العصر", "المغرب", "العشاء"])
+    time.sleep(2)
+    seen = sweep(2)
+    for name in ["الفجر", "الظهر", "العصر", "المغرب", "العشاء"]:
+        Q.log(f"ISLAMIC {name}: {'YES' if any(name in t for t in seen) else 'NO'}")
+    Q.log("ISLAMIC-TIMES " + " | ".join(t for t in seen if ":" in t)[:300])
     Q.shot("pr3-islamic")
-    Q.log("ISLAMIC-TIMES " + " | ".join(t for t in Q.screen_texts() if ":" in t)[:400])
+
     Q.tap("مسيحي")
-    time.sleep(1.5)
-    Q.mark("pr4-christian", ["باكر", "التالتة", "السادسة", "التاسعة", "الغروب", "النوم", "نصف الليل"])
+    time.sleep(2)
+    seen = sweep(2)
+    for name in ["باكر", "التالتة", "السادسة", "التاسعة", "الغروب", "النوم", "نصف الليل"]:
+        Q.log(f"CHRISTIAN {name}: {'YES' if any(name in t for t in seen) else 'NO'}")
+    Q.log("CHRISTIAN-TIMES " + " | ".join(t for t in seen if ":" in t)[:300])
     Q.shot("pr4-christian")
-    Q.log("CHRISTIAN-TIMES " + " | ".join(t for t in Q.screen_texts() if ":" in t)[:400])
+
     Q.tap("غيّر")
-    time.sleep(1)
-    Q.mark("pr5-sounds", ["اختار ملف من موبايلك", "جرس كنيسة"])
+    time.sleep(1.2)
+    seen = sweep(1)
+    for needle in ["اختار ملف من موبايلك", "جرس كنيسة", "اسمع"]:
+        Q.log(f"SOUNDS {needle}: {'YES' if any(needle in t for t in seen) else 'NO'}")
     Q.shot("pr5-sounds")
     Q.tap("اقفل")
+
     Q.back()
-    time.sleep(1.5)
+    time.sleep(2)
     Q.mark("pr6-home-strip", ["مواقيت الصلاة"])
     Q.shot("pr6-home-strip")
-    Q.log("ALARMS " + Q.adb("shell", "dumpsys", "alarm").count("com.anakois.app").__str__())
-    Q.log("NOTIFS " + Q.adb("shell", "dumpsys", "notification", "--noredact").count("anakois").__str__())
+
+    alarms = Q.adb("shell", "dumpsys", "alarm")
+    Q.log("ALARMS anakois mentions: " + str(alarms.count("com.anakois.app")))
+    notifs = Q.adb("shell", "dumpsys", "notification", "--noredact")
+    Q.log("NOTIF records: " + str(notifs.count("com.anakois.app")))
+    for line in alarms.splitlines():
+        if "com.anakois.app" in line:
+            Q.log("ALARM " + line.strip()[:160])
+            break
 
 
 WALKS = {
