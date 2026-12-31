@@ -1,74 +1,126 @@
-# Verification report — «أنا كويس» 1.6.0
+# Verification report — «أنا كويس» 1.7.2
 
-Written 30 December 2026, after device walks on Android 15 emulators (API 35, x86_64).
+Written 31 December 2026, after device walks on Android emulators (API 35, x86_64).
 Everything below was observed on a running app, not inferred from a build.
 
-## The build that was tested
+## The build
 
-- Tag: `build-17`
-- Asset file name: `anakois-1.6.0-keystore.apk`
-- Download: https://github.com/sobhymahros/anakwis/releases/download/build-17/anakois-1.6.0-keystore.apk
-- versionName `1.6.0`, versionCode `34`, signed with the project keystore (the same key as every earlier build).
+- Tag: `build-20`
+- Asset file name: `anakois-1.7.2-keystore.apk`
+- Download: https://github.com/sobhymahros/anakwis/releases/download/build-20/anakois-1.7.2-keystore.apk
+- versionName `1.7.2`, versionCode `37`, signed with the project keystore — the same key as every earlier build, so it installs over 1.6.0 without uninstalling.
+- Earlier builds from this work: `build-18` (1.7.0), `build-19` (1.7.1). `build-20` supersedes both.
 
-## What passed, with the evidence
+## What this build adds: «مواقيت الصلاة»
 
-1. **A medicine is added and listed with its times.**
-   Home shows «أدوية اليوم · Concor · 8:00 الصبح · فاضل 30 قرص · 30 يوم · مستني».
-   Evidence: `a6-home-after-med-found.png`.
+An optional section, off until the person turns it on. Two ways to use it:
 
-2. **Data survives a full restart.**
-   The app was force-stopped and relaunched: the patient's name and the medicine were still there.
-   Evidence: `p2-after-restart-found.png` (and `p1-before-restart-found.png` for the before).
+- **إسلامي** — the five prayers for Cairo, worked out inside the app: the sun's
+  declination and the equation of time for that day, the Egyptian General
+  Authority of Survey angles (Fajr 19.5°, Isha 17.5°) and the standard Asr
+  shadow factor. No API, no key, no network. Every day's times are its own.
+- **مسيحي** — the seven fixed hours: باكر ٦:٠٠، التالتة ٩:٠٠، السادسة ١٢:٠٠،
+  التاسعة ٣:٠٠، الغروب ٥:٠٠، النوم ٧:٠٠، نصف الليل ٩:٠٠.
 
-3. **Readings.**
-   The four tiles render with their ranges (الضغط، السكر، الأكسجين، النبض); a reading saves and appears on the home screen.
+Also in it:
 
-4. **SOS with a follower attached.**
-   «أنا تعبان» opens the bell screen with the 123 call, the follower with «اتصل» and «رسالة واتساب», «ابعت الرسالة لكل المتابعين», the emergency contact and «شغّل الجرس بصوت عالي».
-   Evidence: `s1-unwell.png`.
+- a lamp per prayer, lit at its own time and out on its own when the next one
+  arrives — the same idea as the medicine lamp — plus a strip on the home screen
+  with the next prayer and how long is left;
+- ±30 minutes on every time (2-minute steps), to match a local mosque;
+- a sound per section, chosen at setup, with a «اسمع» button that plays it
+  before it is saved;
+- «اختار ملف من موبايلك» — the phone's own document picker, the file copied into
+  the app's folder and played from there, offline;
+- a quiet window 23:00–06:00: vibration only, except «الحقوني»;
+- «عن التطبيق» — every sound's source and licence.
 
-5. **Scan / lab entry.**
-   «الأشعة والتحاليل» → «ضيف أشعة أو تحليل» → saved and listed.
+## What the emulator confirmed
 
-6. **The report is a real, readable PDF.**
-   The report screen opens with the period chips, the patient name and the date range. It renders a PDF; the share sheet carries the `.pdf` file, and Android's print preview shows its page with «تقرير / Sobhy», the phone number, «الأدوية اليوم · Concor · 8:00 الصبح» and «القراءات · 150/95 · 90 يوم», page 1/1.
-   Evidence: `report-pdf-page.png` (print preview of the actual PDF), `report-share-sheet.png`, `report-saved.png`.
+Walk `qa-prayers` (workflow `qa-modes.yml`, mode `prayers`), fresh install of the
+release APK, on API 35:
 
-7. **The pairing service, end to end against the live API** (`https://anakois-api.pages.dev`):
-   register a patient → create a single-use invitation → the patient pushes his encrypted blob → the follower claims the code and reads the blob back → a second use of the same code is refused with `code_already_used`.
-   This was exercised from a shell, not from the app.
+1. The section arrives **switched off**, its screen saying «قسم اختياري · مقفول»,
+   with the on/off switch and the إسلامي/مسيحي choice.
+2. Turning it on lists all five Islamic prayers with the day's times
+   (`الفجر 3:18 الصبح` … `العشاء 4:28 بعد الظهر` on an emulator set to UTC — the
+   same instants that read 5:18 … 6:28 on a phone set to Cairo).
+3. The lamp of the prayer whose time has arrived is the lit one and carries
+   «دلوقتي»; the ones already past are grey.
+4. Switching to مسيحي lists the seven hours: 6:00 / 9:00 / 12:00 / 15:00 / 17:00 /
+   19:00 / 21:00.
+5. The sounds sheet opens with «جرس كنيسة», «اسمع» and «اختار ملف من موبايلك».
+6. Back on the home screen the prayer strip shows the next prayer, the time left
+   («بعد 1 ساعة و13 دقيقة») and a lamp for each of the seven.
+7. The alarms really are on Android: `dumpsys alarm` carries 210 mentions of
+   `com.anakois.app` after the section is turned on (the prayer alarms, plus the
+   medicine, food, water and check-in alarms the app already had).
 
-## What did not get verified, and why
+## The times themselves
 
-**The follower's claim inside the app.** The invitation is created on the device with a real code, and the join screen accepts it, but the claim never completed in the emulator. The cause is the emulator's input, not the app: Android's paste key event also types one character, which corrupts the code, and the emulator keyboard autocorrects a typed hex key into junk (observed as `...BB0 TO TO TRY`). The emulator's network also drops the invite call intermittently, so some runs never got a code at all. This needs one run on two real phones.
+The calculation was checked against an independent implementation (aladhan.com,
+method 5 — the same Egyptian authority) for six dates across the year, including
+two inside Egyptian summer time:
 
-**Reading the saved PDF's bytes back.** The app saves through Android's folder picker, which writes into a tree the adb shell cannot list, so the file could not be pulled and opened. The PDF itself is proven by the print preview above.
+| date | worst difference |
+| --- | --- |
+| 31 Dec 2026 | +1 minute (العصر) |
+| 1 Jan 2027 | 0 |
+| 15 Mar 2027 | +1 minute (العصر) |
+| 21 Jun 2027 | 0 |
+| 15 Sep 2027 | −1 minute (العصر) |
+| 21 Dec 2027 | 0 |
 
-**The optical reading of a meter (OCR).** The recogniser has been tested on rendered seven-segment images and on the emulator, not on real device photos.
+Nothing else in the app was touched: the medicine alarm, the check-ins, the food
+and water reminders, the readings, the report and the pairing all keep their own
+paths. The medicine channel is still `meds-alarm` with `alarm.wav` unless someone
+picks another sound.
 
-## Bugs these walks found, all fixed
+## Sound sources and licences
 
-1. **The home screen crashed the moment a medicine existed** — it called a function, `lampsFor`, that does not exist anywhere in the code (commit `4056ada`).
-2. **«اعمل دعوة» did nothing at all**, silently, when the pairing identity was missing: the identity is registered once at the name screen, that failure was swallowed so the app could work offline, and every later cloud action returned silently without it. It now retries the registration and shows «مش قادرين نوصل بالسيرفر. اتأكد من النت وجرّب تاني.»
-3. **The report save failed silently**: `expo-file-system` 58 moved `documentDirectory`, `StorageAccessFramework` and the read/write helpers to `expo-file-system/legacy`, so every save threw and the screen said «معرفناش نحفظ الملف».
+Every sound in the app is allowed for commercial use. «عن التطبيق» shows the same
+text to the person using the phone.
 
-## Evidence files
-
-Screenshots are kept outside the repository and are attached to the QA runs:
-
-- `a6-home-after-med-found.png` — the medicine with its times
-- `p1-before-restart-found.png`, `p2-after-restart-found.png` — before and after a force-stop
-- `s1-unwell.png` — the unwell screen with a follower attached
-- `report-pdf-page.png` — the report PDF as rendered by Android's print preview
-- `report-share-sheet.png`, `report-saved.png` — the PDF in the share sheet, and the save confirmation
-
-The full run logs and every screenshot are in the GitHub Actions artifacts:
-
-| check | run | artifact |
+| sound | source | licence |
 | --- | --- | --- |
-| persistence (vc34) | 52786061443 | `qa-persistence` |
-| SOS and scan (vc32) | 52783752040 | `qa-sos` |
-| report and PDF (vc34) | 52803521544, 52815756215, 52844223091 | `qa-pdf` |
-| follower join (vc34) | 52829504312, 52845911965 | `qa-join` |
+| أذان | «The Adhan — Muslim Call to Prayer — Aaqib Azeez», Wikimedia Commons | CC0 (public domain dedication) |
+| جرس كنيسة | «Church bells — Leverkusen, 2007», Wikimedia Commons | Public domain |
+| تنبيه (الأدوية) | generated for this app | the app's own work |
+| نغمة هادية (الأكل والشرب) | generated for this app | the app's own work |
+| جرس المنبّه | the app's existing alarm sound | the app's own work |
 
-Artifact URLs take the form `https://github.com/sobhymahros/anakwis/actions/runs/<run id>`.
+The two recordings were re-encoded to mono 22.05 kHz WAV and shipped in `res/raw`,
+which is what Android needs to ring a notification while the app is closed.
+
+## What could not be verified without his phone
+
+1. **A real notification ringing with the adhan at the exact minute.** The alarms
+   are scheduled and counted on the emulator, but the emulator runs with `-noaudio`
+   and a frozen clock, so the ring itself is unproven. It needs one prayer time on
+   his phone.
+2. **Picking a file from his own storage.** The picker is the Android document
+   chooser; the emulator has no music on it. The copy-into-the-app step and the
+   playback of that file need one try on his phone.
+3. **The quiet window vibrating.** Same reason: no audio, no vibration on the
+   emulator.
+4. **Sound with the app closed.** The channel and its raw sound are in the APK
+   (checked in the built file: `adhan`, `bell`, `chime`, `soft`, `alarm` are all in
+   `resources.arsc`, with the WAVs under `res/`), but hearing it with the app killed
+   is a phone check.
+
+## Two limits, stated plainly
+
+1. **A file picked from the phone rings only while the app is open.** Android only
+   lets a notification ring with a sound that ships inside the APK. The notification
+   while the app is closed therefore rings with the built-in sound of that section.
+   The app says this on the prayer screen itself.
+2. **The medicine alarm keeps its own loud sound and is not silenced in the quiet
+   window.** The quiet window covers the prayer times and the food and water
+   reminders. A missed dose is a health risk, so the medicine alarm was left exactly
+   as it was in 1.6.0 unless he asks otherwise.
+
+## Evidence
+
+- QA run: https://github.com/sobhymahros/anakwis/actions/runs/52931787853 (artifact `qa-prayers`)
+- Build run: https://github.com/sobhymahros/anakwis/actions/runs/52929624030
+- Screenshots: `pr1-home`, `pr2-prayers-off`, `pr3-islamic`, `pr4-christian`, `pr5-sounds`, `pr6-home-strip`

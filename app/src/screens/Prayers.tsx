@@ -189,9 +189,11 @@ export function Prayers({
               <View style={[s.prayerLamp, { backgroundColor: lit ? C.green : passed ? '#E2E6DE' : '#F4F6F2', borderColor: lit ? C.green : C.divider }]}>
                 <View style={[s.prayerDot, { backgroundColor: lit ? '#fff' : passed ? '#9AA6A0' : C.checkOff }]} />
               </View>
-              <Text style={[s.prayerName, lit && { color: C.green }]} numberOfLines={1}>{p.label}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.prayerName, lit && { color: C.green }]} numberOfLines={1}>{p.label}</Text>
+                {lit ? <Text style={s.prayerNow}>دلوقتي</Text> : null}
+              </View>
               <Text style={[s.prayerTime, lit && { color: C.green }]}>{prayerClock(p.at)}</Text>
-              <Text style={s.prayerState} numberOfLines={1}>{lit ? 'دلوقتي' : passed ? 'عدّى' : ''}</Text>
             </View>
           );
         })}
@@ -261,9 +263,9 @@ const s = StyleSheet.create({
   prayerRowOn: { backgroundColor: C.greenTint, borderRadius: 12, paddingHorizontal: 8, borderTopColor: 'transparent' },
   prayerLamp: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   prayerDot: { width: 9, height: 9, borderRadius: 5 },
-  prayerName: { fontFamily: FONT, fontSize: 15.5, fontWeight: '800', color: C.text, flexShrink: 1, minWidth: 62, textAlign: 'right' },
-  prayerTime: { fontFamily: FONT, fontSize: 13, fontWeight: '800', color: C.onLight, writingDirection: 'ltr', marginRight: 'auto' },
-  prayerState: { fontFamily: FONT, fontSize: 10, fontWeight: '800', color: C.sub, width: 48, textAlign: 'left' },
+  prayerName: { fontFamily: FONT, fontSize: 15.5, fontWeight: '800', color: C.text, textAlign: 'right' },
+  prayerNow: { fontFamily: FONT, fontSize: 10.5, fontWeight: '800', color: C.green, textAlign: 'right', marginTop: 1 },
+  prayerTime: { fontFamily: FONT, fontSize: 13.5, fontWeight: '800', color: C.onLight, writingDirection: 'ltr' },
   stepRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 16, marginTop: 12 },
   stepBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.greenTint, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontFamily: FONT, fontSize: 24, fontWeight: '800', color: C.green, lineHeight: 28 },
