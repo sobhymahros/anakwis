@@ -1,15 +1,15 @@
-# Verification report — «أنا كويس» 1.7.2
+# Verification report — «أنا كويس» 1.7.3
 
 Written 31 December 2026, after device walks on Android emulators (API 35, x86_64).
 Everything below was observed on a running app, not inferred from a build.
 
 ## The build
 
-- Tag: `build-20`
-- Asset file name: `anakois-1.7.2-keystore.apk`
-- Download: https://github.com/sobhymahros/anakwis/releases/download/build-20/anakois-1.7.2-keystore.apk
-- versionName `1.7.2`, versionCode `37`, signed with the project keystore — the same key as every earlier build, so it installs over 1.6.0 without uninstalling.
-- Earlier builds from this work: `build-18` (1.7.0), `build-19` (1.7.1). `build-20` supersedes both.
+- Tag: `build-21`
+- Asset file name: `anakois-1.7.3-keystore.apk`
+- Download: https://github.com/sobhymahros/anakwis/releases/download/build-21/anakois-1.7.3-keystore.apk
+- versionName `1.7.3`, versionCode `38`, signed with the project keystore — the same key as every earlier build, so it installs over 1.6.0 without uninstalling.
+- Earlier builds from this work: `build-18` (1.7.0), `build-19` (1.7.1), `build-20` (1.7.2). `build-21` supersedes all of them.
 
 ## What this build adds: «مواقيت الصلاة»
 
@@ -121,6 +121,6 @@ which is what Android needs to ring a notification while the app is closed.
 
 ## Evidence
 
-- QA run: https://github.com/sobhymahros/anakwis/actions/runs/52931787853 (artifact `qa-prayers`)
-- Build run: https://github.com/sobhymahros/anakwis/actions/runs/52929624030
+- QA run: https://github.com/sobhymahros/anakwis/actions/runs/52934795578 (artifact `qa-prayers`)
+- Build run: https://github.com/sobhymahros/anakwis/actions/runs/52932676873
 - Screenshots: `pr1-home`, `pr2-prayers-off`, `pr3-islamic`, `pr4-christian`, `pr5-sounds`, `pr6-home-strip`
