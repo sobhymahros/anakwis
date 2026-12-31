@@ -191,7 +191,7 @@ export function Prayers({
               </View>
               <Text style={[s.prayerName, lit && { color: C.green }]} numberOfLines={1}>{p.label}</Text>
               <Text style={[s.prayerTime, lit && { color: C.green }]}>{prayerClock(p.at)}</Text>
-              <Text style={s.prayerState}>{lit ? 'دلوقتي' : passed ? 'عدّى' : ''}</Text>
+              <Text style={s.prayerState} numberOfLines={1}>{lit ? 'دلوقتي' : passed ? 'عدّى' : ''}</Text>
             </View>
           );
         })}
@@ -263,7 +263,7 @@ const s = StyleSheet.create({
   prayerDot: { width: 9, height: 9, borderRadius: 5 },
   prayerName: { fontFamily: FONT, fontSize: 15.5, fontWeight: '800', color: C.text, flexShrink: 1, minWidth: 62, textAlign: 'right' },
   prayerTime: { fontFamily: FONT, fontSize: 13, fontWeight: '800', color: C.onLight, writingDirection: 'ltr', marginRight: 'auto' },
-  prayerState: { fontFamily: FONT, fontSize: 10.5, fontWeight: '800', color: C.sub, width: 34, textAlign: 'left' },
+  prayerState: { fontFamily: FONT, fontSize: 10, fontWeight: '800', color: C.sub, width: 48, textAlign: 'left' },
   stepRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 16, marginTop: 12 },
   stepBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.greenTint, alignItems: 'center', justifyContent: 'center' },
   stepText: { fontFamily: FONT, fontSize: 24, fontWeight: '800', color: C.green, lineHeight: 28 },
