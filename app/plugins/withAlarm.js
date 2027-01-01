@@ -2,7 +2,7 @@
  * Makes the Android build a real alarm clock:
  *  - SCHEDULE_EXACT_ALARM (Play compliant; USE_EXACT_ALARM is restricted to clock apps),
  *  - MainActivity shows over the lockscreen and turns the screen on,
- *  - the alarm sound ships as res/raw/alarm.wav for the notification channel.
+ *  - the alarm sound ships as res/raw/alarm.mp3 for the notification channel.
  */
 const { withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
 const fs = require('fs');
@@ -62,12 +62,12 @@ const withAlarmSound = (config) =>
       const dir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res', 'raw');
       fs.mkdirSync(dir, { recursive: true });
       // the medicine siren sits in assets/, the prayer and reminder sounds in assets/sounds/
-      fs.copyFileSync(path.join(assets, 'alarm.wav'), path.join(dir, 'alarm.wav'));
+      fs.copyFileSync(path.join(assets, 'alarm.mp3'), path.join(dir, 'alarm.mp3'));
       const soundsDir = path.join(assets, 'sounds');
       const names = ['alarm'];
       if (fs.existsSync(soundsDir)) {
         for (const file of fs.readdirSync(soundsDir)) {
-          if (!file.toLowerCase().endsWith('.wav')) continue;
+          if (!file.toLowerCase().endsWith('.mp3')) continue;
           fs.copyFileSync(path.join(soundsDir, file), path.join(dir, file));
           names.push(path.basename(file, path.extname(file)));
         }

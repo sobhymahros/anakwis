@@ -94,3 +94,11 @@ Owner decision (25 Dec): the app must open empty, a new user must never see the 
 - New `src/screens/Name.tsx`: after choosing a role the app asks for the patient's own name, or for the follower, the name of the person being followed plus an optional relationship. Stored in `patientName` / `relation`. A role without a name lands on that screen at start.
 - Web rebuilt and deployed to https://anakois.pages.dev (1,190,419 bytes, byte-identical to `site/index.html`).
 - Verified: 18 browser checks on a clean profile (patient name flow, follower name + relation, calm empty follower state, follower with real data, role without name), plus a string scan of the bundle: zero occurrences of «الحاج محمود», «أملوديبين», «128/82», «بقاله ساعة», «مستنية النت», «21 ديسمبر». The only remaining drug names are the interaction table's matching keys (omeprazole / clopidogrel), which are never shown as the user's data.
+
+## الحجم: نسخة 1.7.4 (build 22)
+
+الـAPK كان 157 ميجا لأن النسخة كانت شايلة أربع معماريات مع بعض، وفيها مكتبة باركود مش مستخدمة، والأصوات WAV خام.
+
+- `plugins/withArm64Only.js`: `reactNativeArchitectures=arm64-v8a` و `ndk.abiFilters "arm64-v8a"` — يشيل x86 و x86_64 (محاكيات) و armeabi-v7a (32-bit).
+- `expo-camera` في `app.json` بـ `barcodeScannerEnabled: false`: يشيل `libbarhopper_v3.so` وموديلات الباركود (~5.5 ميجا). التطبيق مش بيستخدم قراءة باركود، الكاميرا للصور بس.
+- الأصوات بقت MP3 (adhan 64k، bell 64k، chime/soft/alarm 96k) بدل WAV. أسماء الملفات الداخلية زي ما هي (`adhan`, `bell`, `chime`, `soft`, `alarm`) فقنوات الإشعارات القديمة على الموبايل بتفضل شغالة، و`SoundResolver` في expo-notifications بيدوّر على الاسم بدون الامتداد.

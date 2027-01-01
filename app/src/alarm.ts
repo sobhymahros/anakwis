@@ -56,7 +56,7 @@ async function ensureChannels() {
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: 'منبّه الدوا',
     importance: Notifications.AndroidImportance.MAX,
-    sound: 'alarm.wav',
+    sound: 'alarm.mp3',
     vibrationPattern: [0, 600, 300, 600],
     ...common,
   });
@@ -344,7 +344,7 @@ export async function testAlarm(med: Med): Promise<void> {
     content: {
       title: 'منبّه تجريبي',
       body: `${med.name} — دي تجربة، مش هيخصم من الدوا`,
-      sound: 'alarm.wav',
+      sound: 'alarm.mp3',
       data: { medId: med.id, action: 'open', test: true, kind: 'med' },
       categoryIdentifier: 'med',
       priority: 'max',
@@ -370,7 +370,7 @@ export async function snoozeAlarm(med: Med, minutes = 10): Promise<void> {
       content: {
         title: 'فكّرنا نطمّنك',
         body: `${med.name} — لسه ما اتاخدش`,
-        sound: 'alarm.wav',
+        sound: 'alarm.mp3',
         data: { medId: med.id, action: 'open', kind: 'med' },
         categoryIdentifier: 'med',
       },
@@ -500,7 +500,7 @@ export async function startSiren(): Promise<void> {
     if (!siren) {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const audio = require('expo-audio');
-      siren = audio.createAudioPlayer(require('../assets/alarm.wav'));
+      siren = audio.createAudioPlayer(require('../assets/alarm.mp3'));
       siren.loop = true;
       siren.volume = 1;
     }

@@ -2,7 +2,7 @@
   "expo": {
     "name": "أنا كويس",
     "slug": "anakois",
-    "version": "1.7.0",
+    "version": "1.7.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.anakois.app",
-      "versionCode": 35,
+      "versionCode": 39,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F4F5F0",
@@ -50,10 +50,18 @@
     },
     "owner": "anakois",
     "plugins": [
+      [
+        "expo-camera",
+        {
+          "barcodeScannerEnabled": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-font",
       "./plugins/withAlarm",
       "expo-sharing",
-      "./plugins/withBuildSafety"
+      "./plugins/withBuildSafety",
+      "./plugins/withArm64Only"
     ]
   }
 }

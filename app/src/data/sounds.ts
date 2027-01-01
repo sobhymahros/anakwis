@@ -33,18 +33,18 @@ export type SoundDef = {
 
 /* The requires have to be literal paths, so the bundler can see the files. */
 const ASSETS: Record<SoundId, number> = {
-  adhan: require('../../assets/sounds/adhan.wav'),
-  bell: require('../../assets/sounds/bell.wav'),
-  chime: require('../../assets/sounds/chime.wav'),
-  soft: require('../../assets/sounds/soft.wav'),
-  alarm: require('../../assets/alarm.wav'),
+  adhan: require('../../assets/sounds/adhan.mp3'),
+  bell: require('../../assets/sounds/bell.mp3'),
+  chime: require('../../assets/sounds/chime.mp3'),
+  soft: require('../../assets/sounds/soft.mp3'),
+  alarm: require('../../assets/alarm.mp3'),
 };
 
 export const SOUNDS: Record<SoundId, SoundDef> = {
   adhan: {
     id: 'adhan',
     label: 'أذان',
-    raw: 'adhan.wav',
+    raw: 'adhan.mp3',
     asset: ASSETS.adhan,
     credit:
       'الأذان: تسجيل بصوت القارئ Aaqib Azeez، من Wikimedia Commons، برخصة CC0 (ملك عام). https://commons.wikimedia.org/wiki/File:The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3',
@@ -53,7 +53,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
   bell: {
     id: 'bell',
     label: 'جرس كنيسة',
-    raw: 'bell.wav',
+    raw: 'bell.mp3',
     asset: ASSETS.bell,
     credit:
       'أجراس الكنيسة: تسجيل «Church bells - Leverkusen, 2007» من Wikimedia Commons، ملك عام (Public domain). https://commons.wikimedia.org/wiki/File:Church_bells_-_Leverkusen,_2007.oga',
@@ -62,7 +62,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
   chime: {
     id: 'chime',
     label: 'تنبيه',
-    raw: 'chime.wav',
+    raw: 'chime.mp3',
     asset: ASSETS.chime,
     credit: 'نغمة «تنبيه»: من عمل التطبيق نفسه، بلا أي حقوق على أحد.',
     note: 'نغمة قصيرة واضحة',
@@ -70,7 +70,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
   soft: {
     id: 'soft',
     label: 'نغمة هادية',
-    raw: 'soft.wav',
+    raw: 'soft.mp3',
     asset: ASSETS.soft,
     credit: 'نغمة «هادية»: من عمل التطبيق نفسه، بلا أي حقوق على أحد.',
     note: 'نغمة أقصر وأهدى',
@@ -78,7 +78,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
   alarm: {
     id: 'alarm',
     label: 'جرس المنبّه',
-    raw: 'alarm.wav',
+    raw: 'alarm.mp3',
     asset: ASSETS.alarm,
     credit: 'جرس المنبّه: من عمل التطبيق نفسه، بلا أي حقوق على أحد.',
     note: 'الجرس الحالي بتاع الدوا',
