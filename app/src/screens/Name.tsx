@@ -13,6 +13,7 @@ const RELATIONS = ['ابويا', 'أمي', 'جوزي', 'مراتي', 'ابني',
  */
 export function NameScreen({
   role,
+  mode = 'setup',
   initialName,
   initialRelation,
   initialPhone,
@@ -20,6 +21,8 @@ export function NameScreen({
   onBack,
 }: {
   role: 'patient' | 'follower';
+  /** setup = first run; change = the name on the home screen was tapped */
+  mode?: 'setup' | 'change';
   initialName?: string;
   initialRelation?: string;
   initialPhone?: string;
@@ -51,11 +54,15 @@ export function NameScreen({
             <View style={s.logo}>
               <Icon name={role === 'patient' ? 'check' : 'users'} size={38} color="#fff" sw={3} />
             </View>
-            <Text style={s.title}>{role === 'patient' ? 'اسمك إيه؟' : 'اسم مين اللي بتتابعه؟'}</Text>
+            <Text style={s.title}>
+              {mode === 'change' ? 'تغيير الشخص' : role === 'patient' ? 'اسمك إيه؟' : 'اسم مين اللي بتتابعه؟'}
+            </Text>
             <Text style={s.sub}>
-              {role === 'patient'
-                ? 'الاسم ده هو اللي هيظهر في التقرير اللي بياخده الدكتور.'
-                : 'الاسم ده هو اللي هيظهر في شاشة المتابعة.'}
+              {mode === 'change'
+                ? 'غيّر الاسم أو الرقم، والباقي بيفضل زي ما هو.'
+                : role === 'patient'
+                  ? 'الاسم ده هو اللي هيظهر في التقرير اللي بياخده الدكتور.'
+                  : 'الاسم ده هو اللي هيظهر في شاشة المتابعة.'}
             </Text>
           </View>
 
@@ -111,7 +118,7 @@ export function NameScreen({
           {!!error && <Text style={s.error}>{error}</Text>}
 
           <Pressable style={[s.cta, shadow.green]} onPress={save}>
-            <Text style={s.ctaText}>كمّل</Text>
+            <Text style={s.ctaText}>{mode === 'change' ? 'احفظ التغيير' : 'كمّل'}</Text>
           </Pressable>
 
           <Hint>الاسم بيتخزن على الموبايل بس، ومفيش أي اسم جاهز في التطبيق.</Hint>

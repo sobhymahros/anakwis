@@ -36,6 +36,7 @@ import {
   type Role,
   type SavedState,
   type ScanEntry,
+  type DoseEntry,
 } from './src/store';
 import {
   cancelMedTriggers,
@@ -78,6 +79,27 @@ const TEST_MED: Med = {
   perDay: 1,
 };
 
+/** The scheduled time a recorded dose belongs to: the medicine's own time
+ *  closest to the moment it was recorded, so the report can line a dose up
+ *  with its slot. A medicine with no times falls back to the clock time. */
+function doseSlot(med: Med, when: Date = new Date()): string {
+  const times = (med.times ?? []).filter(Boolean);
+  const hhmm = `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+  if (!times.length) return hhmm;
+  const mins = when.getHours() * 60 + when.getMinutes();
+  let best = times[0];
+  let bestGap = Infinity;
+  for (const t of times) {
+    const [h, m] = t.split(':').map(Number);
+    const gap = Math.abs(h * 60 + (m || 0) - mins);
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = t;
+    }
+  }
+  return best;
+}
+
 function queryScreen(): ScreenName | null {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
   const q = new URLSearchParams(window.location.search).get('screen');
@@ -100,7 +122,8 @@ function AppInner() {
   const [alarmMed, setAlarmMed] = useState<Med | null>(null);
   const [alarmIsTest, setAlarmIsTest] = useState(false);
   const [readingKind, setReadingKind] = useState<ReadingKind | null>(null);
-  const [foodKind, setFoodKind] = useState<'food' | 'drink' | null>(null);
+  const [foodKind, setFoodKind] = useState<{ kind: 'food' | 'drink'; slot?: string } | null>(null);
+  const [nameMode, setNameMode] = useState<'setup' | 'change'>('setup');
   const [timesKind, setTimesKind] = useState<'food' | 'drink' | null>(null);
   const [sheet, setSheet] = useState<null | 'checkins'>(null);
   const [editMed, setEditMed] = useState<Med | null>(null);
@@ -249,6 +272,33 @@ function AppInner() {
     return () => clearTimeout(t);
   }, [state, pushNow]);
 
+  /** One row per recorded dose, so the report can show day by day what was
+   *  taken and what was not. */
+  const logDose = useCallback((med: Med, status: 'taken' | 'skipped', when: Date = new Date()) => {
+    const entry: DoseEntry = {
+      id: `d-${Date.now().toString(36)}`,
+      medId: med.id,
+      name: med.name,
+      slot: doseSlot(med, when),
+      at: when.toISOString(),
+      status,
+    };
+    setState((prev) => (prev ? { ...prev, doses: [...prev.doses, entry].slice(-2000) } : prev));
+  }, []);
+
+  const takeMed = useCallback((med: Med) => {
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            lastTakenDay: new Date().toDateString(),
+            meds: prev.meds.map((x) => (x.id === med.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x)),
+          }
+        : prev,
+    );
+    logDose(med, 'taken');
+  }, [logDose]);
+
   /* ------------------------------------------------------------- alarms */
   const openAlarm = useCallback((medId: string | null, action: 'open' | 'taken' | 'skip' | 'snooze' = 'open', test = false) => {
     const s = stateRef.current;
@@ -257,19 +307,12 @@ function AppInner() {
     if (action === 'taken') {
       dismissAlarm(med);
       if (test || !med) return;
-      setState((prev) =>
-        prev
-          ? {
-              ...prev,
-              lastTakenDay: new Date().toDateString(),
-              meds: prev.meds.map((x) => (x.id === med.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x)),
-            }
-          : prev,
-      );
+      takeMed(med);
       return;
     }
     if (action === 'skip') {
       dismissAlarm(med);
+      if (!test && med) logDose(med, 'skipped');
       return;
     }
     if (action === 'snooze') {
@@ -281,7 +324,7 @@ function AppInner() {
       setAlarmIsTest(test);
       setScreen('alarm');
     }
-  }, []);
+  }, [logDose, takeMed]);
 
   useEffect(() => {
     openAlarmRef.current = openAlarm;
@@ -344,6 +387,13 @@ function AppInner() {
   const saveName = useCallback(async (name: string, relation?: string, phone?: string) => {
     const role = stateRef.current?.role ?? 'patient';
     setState((s) => (s ? { ...s, patientName: name, relation, profile: { ...s.profile, phone: phone || s.profile.phone } } : s));
+    if (nameMode === 'change') {
+      // changing whose phone this is: save the new name and go back home,
+      // without registering a second patient identity
+      setNameMode('setup');
+      setScreen('home');
+      return;
+    }
     if (role === 'follower') {
       setScreen('join');
       return;
@@ -365,7 +415,7 @@ function AppInner() {
       return;
     }
     setScreen('home');
-  }, []);
+  }, [nameMode]);
 
   const saveContact = useCallback((c: EmergencyContact) => {
     setState((s) => (s ? { ...s, emergency: c } : s));
@@ -445,9 +495,14 @@ function AppInner() {
     setReadingKind(null);
   }, []);
 
-  const saveFood = useCallback((f: { kind: 'food' | 'drink'; text: string }) => {
+  const saveFood = useCallback((f: { kind: 'food' | 'drink'; text: string; slot?: string }) => {
     setState((prev) =>
-      prev ? { ...prev, food: [...prev.food, { id: `f-${Date.now().toString(36)}`, kind: f.kind, text: f.text, at: new Date().toISOString() }].slice(-100) } : prev,
+      prev
+        ? {
+            ...prev,
+            food: [...prev.food, { id: `f-${Date.now().toString(36)}`, kind: f.kind, text: f.text, at: new Date().toISOString(), slot: f.slot }].slice(-200),
+          }
+        : prev,
     );
     setFoodKind(null);
   }, []);
@@ -572,11 +627,12 @@ function AppInner() {
       {screen === 'name' && (
         <NameScreen
           role={state.role ?? 'patient'}
+          mode={nameMode}
           initialName={state.patientName}
           initialRelation={state.relation}
           initialPhone={profile.phone}
           onSave={saveName}
-          onBack={() => setScreen('welcome')}
+          onBack={() => { setNameMode('setup'); setScreen(nameMode === 'change' ? 'home' : 'welcome'); }}
         />
       )}
 
@@ -612,8 +668,9 @@ function AppInner() {
           mutedAlerts={state.alertsMuted}
           onOpenReading={(kind) => setReadingKind(kind)}
           onStopAlert={(kind) => setState((prev) => (prev && !prev.alertsMuted.includes(kind) ? { ...prev, alertsMuted: [...prev.alertsMuted, kind] } : prev))}
-          onAddFood={(kind) => setFoodKind(kind)}
+          onAddFood={(kind) => setFoodKind({ kind })}
           onEditTimes={(kind) => setTimesKind(kind)}
+          onRecordMeal={(kind, slot) => setFoodKind({ kind, slot })}
           food={state.food}
           foodTimes={state.foodTimes}
           drinkTimes={state.drinkTimes}
@@ -636,11 +693,13 @@ function AppInner() {
             }
             setSetup(true);
           }}
-          onMedPress={(m) => { setEditMed(m); setScreen('addMed'); }}
+          onMedTaken={takeMed}
+          onMedEdit={(m) => { setEditMed(m); setScreen('addMed'); }}
           onAddMed={() => { setEditMed(null); setScreen('addMed'); }}
           onEditCheckins={() => setSheet('checkins')}
           onScans={() => setScreen('scans')}
           onProfile={() => setScreen('profile')}
+          onChangePerson={() => { setNameMode('change'); setScreen('name'); }}
           onPrayers={() => setScreen('prayers')}
           prayers={state.prayers}
           gapMinutes={state.gapMinutes}
@@ -668,6 +727,8 @@ function AppInner() {
           readings={state.readings}
           events={state.events}
           food={state.food}
+          doses={state.doses}
+          checkins={state.checkins}
           scans={state.scans}
           onNameChange={(v) => setState((prev) => (prev ? { ...prev, patientName: v } : prev))}
         />
@@ -764,21 +825,16 @@ function AppInner() {
           remaining={alarmMed.remaining}
           onTaken={() => {
             dismissAlarm(alarmMed);
-            if (!alarmIsTest) {
-              setState((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      lastTakenDay: new Date().toDateString(),
-                      meds: prev.meds.map((x) => (x.id === alarmMed.id ? { ...x, taken: true, remaining: Math.max(0, x.remaining - x.perDose) } : x)),
-                    }
-                  : prev,
-              );
-            }
+            if (!alarmIsTest) takeMed(alarmMed);
             setAlarmIsTest(false);
             setScreen('home');
           }}
-          onSkipped={() => { dismissAlarm(alarmMed); setAlarmIsTest(false); setScreen('home'); }}
+          onSkipped={() => {
+            dismissAlarm(alarmMed);
+            if (!alarmIsTest) logDose(alarmMed, 'skipped');
+            setAlarmIsTest(false);
+            setScreen('home');
+          }}
           onSnooze={() => { snoozeAlarm(alarmMed, 10); setAlarmIsTest(false); setScreen('home'); }}
         />
       )}
@@ -815,6 +871,7 @@ function AppInner() {
       <ReminderTimesSheet
         visible={timesKind !== null}
         title={timesKind === 'drink' ? 'مواعيد الشرب' : 'مواعيد الأكل'}
+        counts={[3, 4]}
         times={timesKind === 'drink' ? state.drinkTimes : state.foodTimes}
         onClose={() => setTimesKind(null)}
         onSave={(list) => {
@@ -838,7 +895,8 @@ function AppInner() {
 
       <FoodSheet
         visible={foodKind !== null}
-        initialKind={foodKind ?? 'food'}
+        initialKind={foodKind?.kind ?? 'food'}
+        slot={foodKind?.slot}
         onClose={() => setFoodKind(null)}
         onSave={saveFood}
       />

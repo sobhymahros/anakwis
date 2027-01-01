@@ -2,8 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { C, FONT, shadow, T } from '../theme';
 import { Icon } from '../icons';
-import { Card, SectionTitle, Chip, BigButton, MedRow, AddRow, Hint, StatusBarRow, PatientHeader } from '../components/ui';
+import { Card, SectionTitle, Chip, BigButton, MedRow, AddRow, Hint, StatusBarRow, PatientHeader, LONG_PRESS_MS } from '../components/ui';
 import { ReadingTiles } from '../components/ReadingTiles';
+import { MealTiles } from '../components/MealTiles';
 import { daysLeft, isRunningOut, interactionCards, type Med, type Choice, type Reading } from '../data/sample';
 import { InteractionCard } from '../components/InteractionCard';
 import { PrayerStrip } from '../components/PrayerStrip';
@@ -14,7 +15,18 @@ import type { Checkins, FoodEntry, PrayerSettings, ScanEntry } from '../store';
 
 export type ReportScope = 'all' | 'check' | 'meds' | 'food' | 'water';
 
-/** The patient's home: the four readings, the three big buttons, and everything he records. */
+/**
+ * The patient's home.
+ *
+ * Order, as the patient asked for it:
+ *  1. the three big buttons first, with nothing written above them but his name,
+ *  2. the emergency number straight under them,
+ *  3. then the check-in card, the readings, the medicines, and the food and
+ *     water tiles.
+ *
+ * One rule everywhere on this screen: a normal tap records or does the thing,
+ * and holding the same element for three seconds opens its own settings.
+ */
 export function PatientHome({
   variant = 'full',
   meds,
@@ -28,6 +40,7 @@ export function PatientHome({
   onStopAlert,
   onAddFood,
   onEditTimes,
+  onRecordMeal,
   food,
   foodTimes,
   drinkTimes,
@@ -42,11 +55,13 @@ export function PatientHome({
   onUnwell,
   onEditContact,
   onTestAlarm,
-  onMedPress,
+  onMedTaken,
+  onMedEdit,
   onAddMed,
   onEditCheckins,
   onScans,
   onProfile,
+  onChangePerson,
   onPrayers,
   prayers,
   gapMinutes,
@@ -63,6 +78,8 @@ export function PatientHome({
   onStopAlert: (kind: ReadingKind) => void;
   onAddFood: (kind: 'food' | 'drink') => void;
   onEditTimes: (kind: 'food' | 'drink') => void;
+  /** a tile for one scheduled time: the tap records that meal or drink */
+  onRecordMeal: (kind: 'food' | 'drink', slot: string) => void;
   food: FoodEntry[];
   foodTimes: string[];
   drinkTimes: string[];
@@ -77,11 +94,16 @@ export function PatientHome({
   onUnwell: () => void;
   onEditContact: () => void;
   onTestAlarm: () => void;
-  onMedPress: (m: Med) => void;
+  /** tap a medicine row: that dose is recorded as taken */
+  onMedTaken: (m: Med) => void;
+  /** hold a medicine row for three seconds: its own settings */
+  onMedEdit: (m: Med) => void;
   onAddMed: () => void;
   onEditCheckins: () => void;
   onScans: () => void;
   onProfile: () => void;
+  /** tapping the name opens the screen that changes whose phone this is */
+  onChangePerson: () => void;
   onPrayers: () => void;
   prayers?: PrayerSettings;
   gapMinutes: number;
@@ -117,10 +139,6 @@ export function PatientHome({
             <Text style={[s.v, { color: lastCheckAt ? C.green : C.sub }]}>{lastCheck}</Text>
           </View>
         </View>
-        <Pressable onPress={() => onReport('check')} style={s.reportChip}>
-          <Icon name="doc" size={14} color={C.green} sw={2.2} />
-          <Text style={s.reportChipText}>تقرير</Text>
-        </Pressable>
       </View>
       <Pressable onPress={onEditCheckins} style={s.checkinRow}>
         <Text style={s.checkinText}>
@@ -128,6 +146,51 @@ export function PatientHome({
         </Text>
       </Pressable>
     </Card>
+  );
+
+  const threeButtons = (
+    <>
+      <CheckinBlink due={!!checkinDue}>
+        <BigButton
+          kind="green"
+          label="أنا كويس"
+          sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'}
+          icon="check"
+          height={132}
+          onPress={() => onAnswerCheckin('ok')}
+          onLongPress={onEditCheckins}
+        />
+      </CheckinBlink>
+      <View style={{ height: 9 }} />
+      <BigButton
+        kind="red"
+        label="أنا تعبان"
+        sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'}
+        icon="alert"
+        height={132}
+        onPress={onUnwell}
+        onLongPress={onEditCheckins}
+      />
+      <View style={{ height: 9 }} />
+      <BigButton
+        kind="alarm"
+        label="الحقوني"
+        sub="جرس بصوت عالي ومكالمة"
+        icon="siren"
+        height={78}
+        onPress={onSos}
+        onLongPress={onEditContact}
+      />
+    </>
+  );
+
+  const emergencyRow = (
+    <Pressable onPress={onEditContact} onLongPress={onEditContact} delayLongPress={LONG_PRESS_MS} style={[s.contact, !contactName && s.contactOff]}>
+      <Icon name={contactName ? 'phone' : 'alert'} size={15} color={contactName ? C.sub : C.amber} sw={2.2} />
+      <Text style={[s.contactText, !contactName && { color: C.amber }]}>
+        {contactName ? `الطوارئ: ${contactName} · تغيير` : 'مفيش رقم طوارئ متسجل · اضغط وسجّله'}
+      </Text>
+    </Pressable>
   );
 
   if (variant === 'min') {
@@ -140,17 +203,20 @@ export function PatientHome({
           name={name}
           date={todayLabel()}
           onAvatarLongPress={onFollowers}
+          onNamePress={onChangePerson}
         />
+        <View style={{ height: 16 }} />
+        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={150} labelSize={38} onPress={() => onAnswerCheckin('ok')} onLongPress={onEditCheckins} />
+        <View style={{ height: 12 }} />
+        <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={150} labelSize={38} onPress={onUnwell} />
+        <View style={{ height: 12 }} />
+        <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={96} labelSize={28} onPress={onSos} onLongPress={onEditContact} />
+        <View style={{ height: 12 }} />
+        {emergencyRow}
         {checkCard}
         {prayers?.enabled ? (
           <PrayerStrip kind={prayers.kind} offsetMinutes={prayers.offsetMinutes} onPress={onPrayers} />
         ) : null}
-        <View style={{ height: 16 }} />
-        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={150} labelSize={38} onPress={() => onAnswerCheckin('ok')} />
-        <View style={{ height: 12 }} />
-        <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={150} labelSize={38} onPress={onUnwell} />
-        <View style={{ height: 12 }} />
-        <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={96} labelSize={28} onPress={onSos} />
       </ScrollView>
     );
   }
@@ -164,7 +230,12 @@ export function PatientHome({
         name={name}
         date={todayLabel()}
         onAvatarLongPress={onFollowers}
+        onNamePress={onChangePerson}
       />
+
+      {/* ١ + ٢: the three buttons first, the emergency number straight under them */}
+      {threeButtons}
+      {emergencyRow}
 
       {checkCard}
 
@@ -185,21 +256,6 @@ export function PatientHome({
           <Text style={s.warnBody}>{gapWarning}</Text>
         </View>
       ) : null}
-
-      <CheckinBlink due={!!checkinDue}>
-        <BigButton kind="green" label="أنا كويس" sub={checkState === 'ok' ? 'اتسجلت حالًا' : 'حالتي تمام'} icon="check" height={132} onPress={() => onAnswerCheckin('ok')} />
-      </CheckinBlink>
-      <View style={{ height: 9 }} />
-      <BigButton kind="red" label="أنا تعبان" sub={checkState === 'tired' ? 'اتسجلت حالًا' : 'مكالمة جاهزة'} icon="alert" height={132} onPress={onUnwell} />
-      <View style={{ height: 9 }} />
-      <BigButton kind="alarm" label="الحقوني" sub="جرس بصوت عالي ومكالمة" icon="siren" height={78} onPress={onSos} />
-
-      <Pressable onPress={onEditContact} style={[s.contact, !contactName && s.contactOff]}>
-        <Icon name={contactName ? 'phone' : 'alert'} size={15} color={contactName ? C.sub : C.amber} sw={2.2} />
-        <Text style={[s.contactText, !contactName && { color: C.amber }]}>
-          {contactName ? `الطوارئ: ${contactName} · تغيير` : 'مفيش رقم طوارئ متسجل · اضغط وسجّله'}
-        </Text>
-      </Pressable>
 
       <Pressable onPress={onTestAlarm} style={s.testRow}>
         <Icon name="bell" size={15} color={C.green} sw={2.2} />
@@ -257,7 +313,8 @@ export function PatientHome({
                   remaining={m.remaining}
                   daysLeft={daysLeft(m)}
                   runningOut={isRunningOut(m)}
-                  onPress={() => onMedPress(m)}
+                  onPress={() => onMedTaken(m)}
+                  onLongPress={() => onMedEdit(m)}
                 />
                 {!!(m.times && m.times.length) && (
                   <Text style={s.medTimes}>{m.times.map(timeLabel).join(' · ')}</Text>
@@ -282,14 +339,16 @@ export function PatientHome({
         <SectionTitle right={<Pressable onPress={() => onReport('food')}><Text style={s.smallLink}>تقرير</Text></Pressable>}>
           الأكل
         </SectionTitle>
-        <View style={s.foodRow}>
-          <Text style={s.foodValue}>{lastOf('food')?.text || 'مفيش تسجيل'}</Text>
-          <Pressable onPress={() => onEditTimes('food')} style={s.timesBtn}>
-            <Icon name="clock" size={14} color={C.green} sw={2.2} />
-            <Text style={s.timesText}>{foodTimes.map(timeLabel).join(' · ') || 'مواعيد'}</Text>
-          </Pressable>
+        <View style={{ marginTop: 8 }}>
+          <MealTiles
+            kind="food"
+            times={foodTimes}
+            entries={food}
+            onRecord={(slot) => onRecordMeal('food', slot)}
+            onSettings={() => onEditTimes('food')}
+          />
         </View>
-        <AddRow label="سجّل أكل" onPress={() => onAddFood('food')} />
+        <AddRow label="سجّل حاجة تانية" onPress={() => onAddFood('food')} />
       </Card>
 
       {/* water */}
@@ -297,12 +356,14 @@ export function PatientHome({
         <SectionTitle right={<Pressable onPress={() => onReport('water')}><Text style={s.smallLink}>تقرير</Text></Pressable>}>
           الشرب
         </SectionTitle>
-        <View style={s.foodRow}>
-          <Text style={s.foodValue}>{lastOf('drink')?.text || 'مفيش تسجيل'}</Text>
-          <Pressable onPress={() => onEditTimes('drink')} style={s.timesBtn}>
-            <Icon name="clock" size={14} color={C.green} sw={2.2} />
-            <Text style={s.timesText}>{drinkTimes.map(timeLabel).join(' · ') || 'مواعيد'}</Text>
-          </Pressable>
+        <View style={{ marginTop: 8 }}>
+          <MealTiles
+            kind="drink"
+            times={drinkTimes}
+            entries={food}
+            onRecord={(slot) => onRecordMeal('drink', slot)}
+            onSettings={() => onEditTimes('drink')}
+          />
         </View>
         <AddRow label="سجّل شرب" onPress={() => onAddFood('drink')} />
       </Card>
@@ -357,8 +418,6 @@ const s = StyleSheet.create({
   k: { fontSize: T.label, fontWeight: '600', color: C.sub, fontFamily: FONT, textAlign: 'right' },
   vRow: { flexDirection: 'row-reverse', alignItems: 'center', gap: 6, marginTop: 1 },
   v: { fontSize: T.cardValue, fontWeight: '800', color: C.text, fontFamily: FONT, textAlign: 'right' },
-  reportChip: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, paddingHorizontal: 12, height: 34, borderRadius: 10, backgroundColor: C.greenTint },
-  reportChipText: { fontFamily: FONT, fontSize: 13, fontWeight: '800', color: C.green },
   checkinRow: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.divider },
   checkinText: { fontFamily: FONT, fontSize: 13.5, color: C.sub, textAlign: 'right', fontWeight: '700' },
   dueCard: { marginTop: 9, backgroundColor: '#FFF4E0', borderRadius: 14, borderWidth: 1.5, borderColor: '#F3D9A6', padding: 14 },
@@ -379,8 +438,4 @@ const s = StyleSheet.create({
   smallLink: { fontFamily: FONT, fontSize: 12.5, fontWeight: '800', color: C.green },
   empty: { fontFamily: FONT, fontSize: 13.5, color: C.sub, textAlign: 'right', marginTop: 8, lineHeight: 21 },
   medTimes: { fontFamily: FONT, fontSize: 12.5, color: C.green, textAlign: 'right', marginTop: -4, marginBottom: 6, fontWeight: '700' },
-  foodRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 10 },
-  foodValue: { fontFamily: FONT, fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'right', flex: 1 },
-  timesBtn: { flexDirection: 'row-reverse', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 30, borderRadius: 9, backgroundColor: C.greenTint, maxWidth: '62%' },
-  timesText: { fontFamily: FONT, fontSize: 11.5, fontWeight: '700', color: C.green },
 });

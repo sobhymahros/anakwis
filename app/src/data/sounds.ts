@@ -23,6 +23,9 @@ export type SoundDef = {
   label: string;
   /** the file name inside res/raw, which is what a notification channel asks for */
   raw: string;
+  /** the same sound rung three times with a short gap, for every alert the app
+   *  must not let anyone sleep through (medicine, food, water, «أنا كويس») */
+  raw3: string;
   /** the bundled file, for playing it in the app */
   asset: number;
   /** shown in «عن التطبيق» */
@@ -45,6 +48,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
     id: 'adhan',
     label: 'أذان',
     raw: 'adhan.mp3',
+    raw3: 'adhan.mp3',
     asset: ASSETS.adhan,
     credit:
       'الأذان: تسجيل بصوت القارئ Aaqib Azeez، من Wikimedia Commons، برخصة CC0 (ملك عام). https://commons.wikimedia.org/wiki/File:The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3',
@@ -54,6 +58,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
     id: 'bell',
     label: 'جرس كنيسة',
     raw: 'bell.mp3',
+    raw3: 'bell3.mp3',
     asset: ASSETS.bell,
     credit:
       'أجراس الكنيسة: تسجيل «Church bells - Leverkusen, 2007» من Wikimedia Commons، ملك عام (Public domain). https://commons.wikimedia.org/wiki/File:Church_bells_-_Leverkusen,_2007.oga',
@@ -63,6 +68,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
     id: 'chime',
     label: 'تنبيه',
     raw: 'chime.mp3',
+    raw3: 'chime3.mp3',
     asset: ASSETS.chime,
     credit: 'نغمة «تنبيه»: من عمل التطبيق نفسه، بلا أي حقوق على أحد.',
     note: 'نغمة قصيرة واضحة',
@@ -71,6 +77,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
     id: 'soft',
     label: 'نغمة هادية',
     raw: 'soft.mp3',
+    raw3: 'soft3.mp3',
     asset: ASSETS.soft,
     credit: 'نغمة «هادية»: من عمل التطبيق نفسه، بلا أي حقوق على أحد.',
     note: 'نغمة أقصر وأهدى',
@@ -79,6 +86,7 @@ export const SOUNDS: Record<SoundId, SoundDef> = {
     id: 'alarm',
     label: 'جرس المنبّه',
     raw: 'alarm.mp3',
+    raw3: 'alarm3.mp3',
     asset: ASSETS.alarm,
     credit: 'جرس المنبّه: من عمل التطبيق نفسه، بلا أي حقوق على أحد.',
     note: 'الجرس الحالي بتاع الدوا',
@@ -118,10 +126,19 @@ export function soundOf(id: string | undefined, section: SoundSection): SoundDef
   return def ?? SOUNDS[fallback];
 }
 
+/** The file a notification channel rings with. Every alert rings three times:
+ *  medicine, food, water and the «إنت كويس؟» question. The prayer times keep the
+ *  single sound the person chose for them. */
+export function alertRaw(id: string | undefined, section: SoundSection): string {
+  return soundOf(id, section).raw3;
+}
+
 /** The channel id a section's notifications use. A new sound needs a new
  *  channel: Android keeps the sound a channel was created with and never
  *  changes it, so the id carries the sound's name. */
 export function channelFor(section: SoundSection, id: string | undefined, quiet: boolean): string {
   const base = section === 'meds' && (!id || id === 'alarm') ? 'meds-alarm' : `anakois-${section}-${soundOf(id, section).id}`;
-  return quiet ? `${base}-vib` : base;
+  // -r3: the three-ring version. Android freezes a channel's sound the first
+  // time it is created, so the id has to change whenever the ringing changes.
+  return quiet ? `${base}-r3-vib` : `${base}-r3`;
 }

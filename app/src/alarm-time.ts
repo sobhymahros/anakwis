@@ -41,5 +41,14 @@ export function timeLabel(hhmm: string): string {
   return `${hour12}:${String(m || 0).padStart(2, '0')} ${suffix}`;
 }
 
+/** «9:00 ص» — the narrow form, for a row of four meal tiles where the full
+ *  label «9:00 الصبح» would be cut off. */
+export function shortTimeLabel(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const suffix = h < 12 ? 'ص' : h < 17 ? 'ظ' : h < 20 ? 'ع' : 'ل';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m || 0).padStart(2, '0')} ${suffix}`;
+}
+
 /** The app's quiet window: vibration only, everywhere the person asked for it. */
 export const QUIET_HOURS = { start: '23:00', end: '06:00' };

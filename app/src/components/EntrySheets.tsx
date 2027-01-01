@@ -153,13 +153,16 @@ export function ReadingSheet({
 export function FoodSheet({
   visible,
   initialKind = 'food',
+  slot,
   onClose,
   onSave,
 }: {
   visible: boolean;
   initialKind?: 'food' | 'drink';
+  /** the scheduled time this entry answers, when it was opened from a tile */
+  slot?: string;
   onClose: () => void;
-  onSave: (f: { kind: 'food' | 'drink'; text: string }) => void;
+  onSave: (f: { kind: 'food' | 'drink'; text: string; slot?: string }) => void;
 }) {
   const [kind, setKind] = useState<'food' | 'drink'>(initialKind);
   const [text, setText] = useState('');
@@ -167,7 +170,7 @@ export function FoodSheet({
     <Sheet
       visible={visible}
       title={kind === 'food' ? 'سجّل أكل' : 'سجّل شرب'}
-      sub="اكتب اللي أكلته أو شربته، ولو عايز تكتب حاجة اكتبها"
+      sub={slot ? `ميعاد ${timeLabel(slot)} — اكتب اللي أكلته أو شربته` : 'اكتب اللي أكلته أو شربته، ولو عايز تكتب حاجة اكتبها'}
       onClose={() => { setText(''); onClose(); }}
     >
       <View style={s.chips}>
@@ -191,7 +194,7 @@ export function FoodSheet({
         onPress={() => {
           const clean = text.trim();
           if (!clean) return;
-          onSave({ kind, text: clean });
+          onSave({ kind, text: clean, slot });
           setText('');
         }}
       />
@@ -277,12 +280,15 @@ export function ReminderTimesSheet({
   visible,
   title,
   times,
+  counts = [1, 2, 3, 4, 5, 6, 7, 8],
   onClose,
   onSave,
 }: {
   visible: boolean;
   title: string;
   times: string[];
+  /** how many times a day the person may choose — food and drink offer 3 or 4 */
+  counts?: number[];
   onClose: () => void;
   onSave: (times: string[]) => void;
 }) {
@@ -300,7 +306,7 @@ export function ReminderTimesSheet({
     <Sheet visible={visible} title={title} sub="التطبيق ينبّهك في المواعيد دي" onClose={onClose}>
       <Text style={s.label}>كام مرة في اليوم؟</Text>
       <View style={s.chips}>
-        {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+        {counts.map((n) => (
           <Pressable key={n} onPress={() => setCount(n)} style={[s.chip, list.length === n && s.chipOn]}>
             <Text style={[s.chipText, list.length === n && s.chipTextOn]}>{n}</Text>
           </Pressable>

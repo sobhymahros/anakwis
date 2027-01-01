@@ -4,6 +4,11 @@ import { Icon, IconName } from '../icons';
 import { pillsLabel, daysLabel } from '../data/sample';
 import { C, FONT, T, shadow } from '../theme';
 
+/** The one rule the whole home screen follows: a normal tap records or does the
+ *  thing, and holding the same element for three seconds opens that element's
+ *  own settings. */
+export const LONG_PRESS_MS = 3000;
+
 /* ---------- screen shell ---------- */
 
 export function Screen({ children, scroll = true, scrollRef }: { children: React.ReactNode; scroll?: boolean; scrollRef?: React.Ref<ScrollView> }) {
@@ -47,17 +52,27 @@ export function StatusBarRow({ time = '11:20' }: { time?: string }) {
 
 /* ---------- header ---------- */
 
-export function PatientHeader({ initial, greeting, name, date, onAvatarLongPress }: { initial: string; greeting: string; name: string; date: string; onAvatarLongPress?: () => void }) {
+export function PatientHeader({ initial, greeting, name, date, onAvatarLongPress, onNamePress }: { initial: string; greeting: string; name: string; date: string; onAvatarLongPress?: () => void; onNamePress?: () => void }) {
+  const nameBlock = (
+    <View>
+      <Text style={s.t1}>{greeting}</Text>
+      {name ? <Text style={s.t2}>{name}</Text> : null}
+    </View>
+  );
   return (
     <View style={s.hd}>
       {/* dev affordance: long-press the avatar to open the follower view (no accounts yet) */}
       <Pressable onLongPress={onAvatarLongPress} delayLongPress={400} style={s.av}>
         <Text style={s.avText}>{initial}</Text>
       </Pressable>
-      <View>
-        <Text style={s.t1}>{greeting}</Text>
-        {name ? <Text style={s.t2}>{name}</Text> : null}
-      </View>
+      {/* tapping the name is how the person changes whose phone this is */}
+      {onNamePress ? (
+        <Pressable onPress={onNamePress} style={s.nameTap} hitSlop={8}>
+          {nameBlock}
+        </Pressable>
+      ) : (
+        nameBlock
+      )}
       <View style={s.timePill}>
         <Text style={s.timePillText}>{date}</Text>
       </View>
@@ -130,15 +145,20 @@ export function AddRow({ label, onPress }: { label: string; onPress?: () => void
 type BtnKind = 'green' | 'red' | 'alarm';
 
 export function BigButton({
-  kind, label, sub, icon, height, labelSize, onPress, style,
-}: { kind: BtnKind; label: string; sub: string; icon: IconName; height?: number; labelSize?: number; onPress?: () => void; style?: any }) {
+  kind, label, sub, icon, height, labelSize, onPress, onLongPress, style,
+}: { kind: BtnKind; label: string; sub: string; icon: IconName; height?: number; labelSize?: number; onPress?: () => void; onLongPress?: () => void; style?: any }) {
   const bg = kind === 'green' ? C.green : kind === 'red' ? C.red : C.alarm;
   const sh = kind === 'green' ? shadow.green : kind === 'red' ? shadow.red : shadow.alarm;
   const alarm = kind === 'alarm';
   const iconBox = alarm ? 48 : 60;
   const size = labelSize ?? (alarm ? T.alarmButton : T.bigButton);
   return (
-    <Pressable onPress={onPress} style={[s.btn, { backgroundColor: bg, height, borderRadius: alarm ? 22 : 26 }, sh, style]}>
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={LONG_PRESS_MS}
+      style={[s.btn, { backgroundColor: bg, height, borderRadius: alarm ? 22 : 26 }, sh, style]}
+    >
       <View style={[s.btnIcon, { width: iconBox, height: iconBox, borderRadius: iconBox / 2, backgroundColor: alarm ? 'rgba(255,255,255,.2)' : 'rgba(255,255,255,.18)' }]}>
         <Icon name={icon} size={alarm ? 26 : kind === 'red' ? 28 : 32} color="#fff" sw={alarm ? 2.2 : kind === 'red' ? 2.6 : 3.2} />
       </View>
@@ -183,11 +203,11 @@ export function Tile({ icon, label, tint, color }: { icon: IconName; label: stri
 
 export type DoseLamp = { label: string; state: 'taken' | 'due' | 'missed' | 'soon' };
 
-export function MedRow({ name, when, taken, remaining, daysLeft, runningOut, lamps, onPress }: {
-  name: string; when: string; taken: boolean; remaining?: number; daysLeft?: number; runningOut?: boolean; lamps?: DoseLamp[]; onPress?: () => void;
+export function MedRow({ name, when, taken, remaining, daysLeft, runningOut, lamps, onPress, onLongPress }: {
+  name: string; when: string; taken: boolean; remaining?: number; daysLeft?: number; runningOut?: boolean; lamps?: DoseLamp[]; onPress?: () => void; onLongPress?: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={s.mrow}>
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={LONG_PRESS_MS} style={s.mrow}>
       <View style={[s.led, { backgroundColor: taken ? C.green : C.ledRed, shadowColor: taken ? C.green : C.ledRed }]}>
         {taken ? <Icon name="check" size={22} color="#fff" sw={3.6} /> : <View style={s.dot} />}
       </View>
@@ -261,6 +281,7 @@ const s = StyleSheet.create({
   batteryFill: { flex: 1, borderRadius: 1.6, backgroundColor: C.text, maxWidth: 14 },
 
   hd: { flexDirection: 'row-reverse', alignItems: 'center', gap: 12, marginTop: 2 },
+  nameTap: { flexShrink: 1 },
   av: { width: 52, height: 52, borderRadius: 18, backgroundColor: '#DDEBE2', alignItems: 'center', justifyContent: 'center' },
   avText: { fontSize: 25, fontWeight: '800', color: C.green, fontFamily: FONT },
   t1: { fontSize: 18, fontWeight: '600', color: C.sub, fontFamily: FONT, textAlign: 'right' },

@@ -24,6 +24,11 @@ export function todayLabel(d: Date = new Date()): string {
   return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
+/** «الخميس» */
+export function weekdayLabel(d: Date): string {
+  return DAYS[d.getDay()];
+}
+
 /** «25 ديسمبر 2026» */
 export function dateLabel(d: Date = new Date()): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;

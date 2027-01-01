@@ -2,7 +2,7 @@ import { Platform, Vibration } from 'react-native';
 import type { Med } from './data/sample';
 import { inQuietHours, nextCheckinAt } from './alarm-time';
 import { prayerSchedule, type PrayerKind } from './data/prayers';
-import { channelFor, soundOf, type SoundId, type SoundSection } from './data/sounds';
+import { alertRaw, channelFor, soundOf, type SoundId, type SoundSection } from './data/sounds';
 
 /**
  * Alarms, check-ins and the siren — on expo-notifications.
@@ -26,9 +26,11 @@ try {
   Notifications = null;
 }
 
-export const CHANNEL_ID = 'meds-alarm';
-export const CHECKIN_CHANNEL = 'checkin';
-export const REMINDER_CHANNEL = 'reminders';
+/** Every alert rings three times and stays on the screen until it is answered,
+ *  so each channel id ends in -r3 and the content is sticky. */
+export const CHANNEL_ID = 'meds-alarm-r3';
+export const CHECKIN_CHANNEL = 'checkin-r3';
+export const REMINDER_CHANNEL = 'reminders-r3';
 export const ALARMS_AVAILABLE = Platform.OS !== 'web' && !!Notifications;
 
 export type PermState = { notifications: boolean; exactAlarm: boolean; batteryOptimised: boolean };
@@ -56,20 +58,22 @@ async function ensureChannels() {
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: 'منبّه الدوا',
     importance: Notifications.AndroidImportance.MAX,
-    sound: 'alarm.mp3',
+    sound: 'alarm3.mp3',
     vibrationPattern: [0, 600, 300, 600],
     ...common,
   });
   await Notifications.setNotificationChannelAsync(CHECKIN_CHANNEL, {
     name: 'سؤال «إنت كويس؟»',
-    importance: Notifications.AndroidImportance.HIGH,
-    sound: 'default',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'alarm3.mp3',
+    vibrationPattern: [0, 600, 300, 600],
     ...common,
   });
   await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
     name: 'تذكير الأكل والشرب',
-    importance: Notifications.AndroidImportance.DEFAULT,
-    sound: 'default',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'alarm3.mp3',
+    vibrationPattern: [0, 600, 300, 600],
     ...common,
   });
   await Notifications.setNotificationCategoryAsync('med', [
@@ -99,7 +103,7 @@ async function ensureSoundChannel(id: string, name: string, raw: string | null, 
 /** Makes sure both channels a section needs exist: one with its sound, one that only vibrates. */
 async function ensureSectionChannels(section: SoundSection, soundId: string | undefined, label: string) {
   const sound = soundOf(soundId, section);
-  await ensureSoundChannel(channelFor(section, soundId, false), label, sound.raw, true);
+  await ensureSoundChannel(channelFor(section, soundId, false), label, alertRaw(soundId, section), true);
   await ensureSoundChannel(channelFor(section, soundId, true), `${label} (وقت هادي)`, null, true);
   return sound;
 }
@@ -189,7 +193,7 @@ async function cancelFor(key: string) {
 
 async function daily(id: string, title: string, body: string, hour: number, minute: number, channelId: string, data: any, category?: string) {
   return Notifications.scheduleNotificationAsync({
-    content: { title, body, sound: 'default', data, categoryIdentifier: category },
+    content: { title, body, sound: 'alarm3.mp3', sticky: true, priority: 'max', data, categoryIdentifier: category },
     trigger: {
       type: Notifications.SchedulableTriggerInputTypes.DAILY,
       hour,
@@ -205,7 +209,7 @@ async function daily(id: string, title: string, body: string, hour: number, minu
 export async function scheduleMeds(meds: Med[], soundId: string = 'alarm'): Promise<number> {
   if (!Notifications || Platform.OS === 'web') return 0;
   await prepare();
-  const sound = await ensureSectionChannels('meds', soundId, 'منبّه الدوا');
+  await ensureSectionChannels('meds', soundId, 'منبّه الدوا');
   const channel = channelFor('meds', soundId, false);
   let count = 0;
   const keep = new Set(meds.map((m) => m.id));
@@ -224,7 +228,8 @@ export async function scheduleMeds(meds: Med[], soundId: string = 'alarm'): Prom
           content: {
             title: 'وقت الدوا',
             body: `${med.name} — ${med.perDose > 1 ? `${med.perDose} أقراص` : 'قرص واحد'}`,
-            sound: sound.raw,
+            sound: alertRaw(soundId, 'meds'),
+            sticky: true,
             data: { medId: med.id, action: 'open', kind: 'med' },
             categoryIdentifier: 'med',
             priority: 'max',
@@ -269,7 +274,7 @@ export async function scheduleFood(
 ): Promise<number> {
   if (!Notifications || Platform.OS === 'web') return 0;
   await prepare();
-  const sound = await ensureSectionChannels('food', soundId, 'تذكير الأكل والشرب');
+  await ensureSectionChannels('food', soundId, 'تذكير الأكل والشرب');
   await cancelFor('food');
   const ids: string[] = [];
   for (const t of times) {
@@ -282,7 +287,9 @@ export async function scheduleFood(
           content: {
             title: 'وقت الأكل',
             body: 'سجّل اللي أكلته في التطبيق',
-            sound: hush ? null : sound.raw,
+            sound: hush ? null : alertRaw(soundId, 'food'),
+            sticky: true,
+            priority: 'max',
             data: { kind: 'food', action: 'open', quiet: hush },
           },
           trigger: {
@@ -306,7 +313,7 @@ export async function scheduleDrink(
 ): Promise<number> {
   if (!Notifications || Platform.OS === 'web') return 0;
   await prepare();
-  const sound = await ensureSectionChannels('food', soundId, 'تذكير الأكل والشرب');
+  await ensureSectionChannels('food', soundId, 'تذكير الأكل والشرب');
   await cancelFor('drink');
   const ids: string[] = [];
   for (const t of times) {
@@ -319,7 +326,9 @@ export async function scheduleDrink(
           content: {
             title: 'وقت الشرب',
             body: 'اشرب مية وسجّلها',
-            sound: hush ? null : sound.raw,
+            sound: hush ? null : alertRaw(soundId, 'food'),
+            sticky: true,
+            priority: 'max',
             data: { kind: 'drink', action: 'open', quiet: hush },
           },
           trigger: {
@@ -344,7 +353,8 @@ export async function testAlarm(med: Med): Promise<void> {
     content: {
       title: 'منبّه تجريبي',
       body: `${med.name} — دي تجربة، مش هيخصم من الدوا`,
-      sound: 'alarm.mp3',
+      sound: 'alarm3.mp3',
+      sticky: true,
       data: { medId: med.id, action: 'open', test: true, kind: 'med' },
       categoryIdentifier: 'med',
       priority: 'max',
@@ -370,7 +380,9 @@ export async function snoozeAlarm(med: Med, minutes = 10): Promise<void> {
       content: {
         title: 'فكّرنا نطمّنك',
         body: `${med.name} — لسه ما اتاخدش`,
-        sound: 'alarm.mp3',
+        sound: 'alarm3.mp3',
+        sticky: true,
+        priority: 'max',
         data: { medId: med.id, action: 'open', kind: 'med' },
         categoryIdentifier: 'med',
       },
@@ -431,6 +443,7 @@ export async function schedulePrayers(
           title: p.label,
           body: settings.kind === 'christian' ? 'حان وقت الصلاة' : 'حان وقت الصلاة · الله أكبر',
           sound: hush ? null : sound.raw,
+          sticky: true,
           data: { kind: 'prayer', prayerId: p.id, action: 'open', quiet: hush },
         },
         trigger: {

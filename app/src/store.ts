@@ -33,8 +33,22 @@ export type EmergencyEvent = { id: string; kind: 'sos' | 'unwell'; at: string; c
 /** Scheduled check-ins and the hours the app must stay silent. */
 export type Checkins = { enabled: boolean; times: string[]; quietStart: string; quietEnd: string };
 
-/** One food or drink entry the patient typed. Nothing is inferred from it. */
-export type FoodEntry = { id: string; kind: 'food' | 'drink'; text: string; at: string };
+/** One food or drink entry the patient typed. Nothing is inferred from it.
+ *  `slot` is the scheduled time it answers ("08:00"), so the home tiles can show
+ *  which of the day's meals and drinks are recorded. */
+export type FoodEntry = { id: string; kind: 'food' | 'drink'; text: string; at: string; slot?: string };
+
+/** One dose the patient recorded, kept so the report can show day by day
+ *  which scheduled doses were taken and which were not. */
+export type DoseEntry = {
+  id: string;
+  medId: string;
+  name: string;
+  /** the scheduled time it belongs to, "HH:MM" */
+  slot: string;
+  at: string;
+  status: 'taken' | 'skipped';
+};
 
 /** A scan or a lab test: a photo, the type, and what the paper says. */
 export type ScanEntry = {
@@ -92,6 +106,8 @@ export type SavedState = {
   choices: Record<string, Choice>;
   readings: Reading[];
   food: FoodEntry[];
+  /** every dose recorded, taken or skipped, so past days stay in the report */
+  doses: DoseEntry[];
   scans: ScanEntry[];
   checkins: Checkins;
   /** reminder times for food and for water, kept apart from the medicine times */
@@ -130,10 +146,11 @@ export function defaultState(): SavedState {
     choices: {},
     readings: [],
     food: [],
+    doses: [],
     scans: [],
     checkins: { enabled: true, times: ['10:00', '18:00'], quietStart: '22:00', quietEnd: '07:00' },
     foodTimes: ['08:00', '13:00', '19:00'],
-    drinkTimes: ['09:00', '12:00', '15:00', '18:00', '21:00'],
+    drinkTimes: ['09:00', '13:00', '17:00', '21:00'],
     gapMinutes: 30,
     prayers: defaultPrayers(),
     events: [],
@@ -233,6 +250,11 @@ function normalise(parsed: Partial<SavedState>, base: SavedState): SavedState {
     readings: Array.isArray(parsed.readings) ? (parsed.readings as Reading[]).filter(isReading).slice(-200) : [],
     food: Array.isArray(parsed.food)
       ? (parsed.food as FoodEntry[]).filter((f) => f && typeof f.at === 'string').slice(-100)
+      : [],
+    doses: Array.isArray(parsed.doses)
+      ? (parsed.doses as DoseEntry[])
+          .filter((d) => d && typeof d.id === 'string' && typeof d.at === 'string' && typeof d.medId === 'string')
+          .slice(-2000)
       : [],
     scans: Array.isArray(parsed.scans)
       ? (parsed.scans as ScanEntry[]).filter((s) => s && typeof s.id === 'string').slice(-50)

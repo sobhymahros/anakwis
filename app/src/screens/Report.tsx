@@ -7,7 +7,7 @@ import { shareReport, downloadReport, type ReportInput } from '../report/pdf';
 import { READING_DEFS, kindOf } from '../data/readings';
 import { clockLabel, dateLabel, todayLabel } from '../dates';
 import type { Med, Choice, Reading } from '../data/sample';
-import type { EmergencyEvent, FoodEntry, Profile, ScanEntry } from '../store';
+import type { Checkins, DoseEntry, EmergencyEvent, FoodEntry, Profile, ScanEntry } from '../store';
 import type { ReportScope } from './PatientHome';
 
 const SCOPES: { key: ReportScope; label: string }[] = [
@@ -29,6 +29,8 @@ export function Report({
   readings,
   events,
   food,
+  doses,
+  checkins,
   scans,
   onNameChange,
 }: {
@@ -41,6 +43,8 @@ export function Report({
   readings: Reading[];
   events: EmergencyEvent[];
   food: FoodEntry[];
+  doses: DoseEntry[];
+  checkins: Checkins;
   scans: ScanEntry[];
   onNameChange: (v: string) => void;
 }) {
@@ -56,6 +60,8 @@ export function Report({
     readings: scope === 'all' || scope === 'check' ? readings : [],
     events,
     food: scope === 'food' || scope === 'water' || scope === 'all' ? food : [],
+    doses: scope === 'meds' || scope === 'all' ? doses : [],
+    checkins,
     scans: scope === 'all' || scope === 'check' ? scans : [],
     patientName: name,
     profile,
@@ -137,6 +143,11 @@ export function Report({
         <Row label="الأمراض" value={profile.diseases || '—'} />
         <Row label="العمليات" value={profile.operations || '—'} />
         <Row label="الأدوية" value={meds.length ? `${meds.length}` : 'مفيش'} />
+        <Row label="جرعات اتاخدت" value={doses.filter((d) => d.status === 'taken').length ? `${doses.filter((d) => d.status === 'taken').length}` : 'مفيش'} />
+        <Row label="جرعات ما اتخدتش" value={doses.filter((d) => d.status === 'skipped').length ? `${doses.filter((d) => d.status === 'skipped').length}` : 'مفيش'} />
+        <Row label="الأكل" value={food.filter((f) => f.kind === 'food').length ? `${food.filter((f) => f.kind === 'food').length}` : 'مفيش'} />
+        <Row label="الشرب" value={food.filter((f) => f.kind === 'drink').length ? `${food.filter((f) => f.kind === 'drink').length}` : 'مفيش'} />
+        <Row label="وقت النوم" value={`${checkins.quietStart} → ${checkins.quietEnd}`} />
         <Row label="الأشعة والتحاليل" value={scans.length ? `${scans.length}` : 'مفيش'} />
         <Row label="القراءات" value={readings.length ? `${readings.length}` : 'مفيش'} />
         <Row label="أحداث الطوارئ" value={events.length ? `${events.length}` : 'مفيش'} />
@@ -157,7 +168,9 @@ export function Report({
         )}
       </Card>
 
-      <Hint style={{ marginTop: 12 }}>التقرير بيتبني من اللي إنت مسجله بس. مفيش حاجة بتتكتب من عندنا.</Hint>
+      <Hint style={{ marginTop: 12 }}>
+        التقرير بيتبني من اللي إنت مسجله بس، يوم بيوم: القراءات والأدوية حسب مواعيدها والأكل والشرب والنوم. مفيش حاجة بتتكتب من عندنا.
+      </Hint>
     </Screen>
   );
 }
