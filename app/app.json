@@ -61,7 +61,7 @@
       "./plugins/withAlarm",
       "expo-sharing",
       "./plugins/withBuildSafety",
-      "./plugins/withArm64Only"
+      ["./plugins/withArm64Only", {"abis": ["arm64-v8a", "x86_64"]}]
     ]
   }
 }
